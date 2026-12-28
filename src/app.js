@@ -1,6 +1,17 @@
 const $=id=>document.getElementById(id), tags=['全部','格挡','闪避','会心','破招'],ranks=['','绿','蓝','紫','金'];
 const colors=rarityRGB.map(rgb=>rgb?['rgb('+rgb.join(',')+')','#fff','#303139']:[]);
 const color=c=>'--tone:'+colors[c.rank][0]+';--wash:'+colors[c.rank][1]+';--txt:'+colors[c.rank][2];
+// Horizontal centers in portraits.jpg. Show a 186px square starting at y=35.
+const portraitCenters=new Map([
+ ['宣小纸',99],['东爱璃',312],['星瞳',526],['七海',739],
+ ['恬豆',952],['永雏塔菲',1166],['雪糕',1379],['早稻叽',1592]
+]);
+function roleArt(name,role){
+ const center=portraitCenters.get(aliases[name]??name);
+ if(center===undefined)return '<svg class="art" viewBox="0 0 100 100">'+art[role]+'</svg>';
+ const x=100*(center-93)/(1694-186);
+ return '<span class="portrait" aria-hidden="true" style="--face-x:'+x+'%"></span>';
+}
 const art=[
 '<path d="M11 18 34 28 50 24 66 28 89 18 80 54 88 65 64 72 50 94 36 72 12 65 20 54Z" fill="#fff"/><path fill="#dacaff" d="M11 18 35 40 20 54ZM89 18 65 40 80 54ZM20 54 50 67 80 54 64 72 50 94 36 72Z"/><path fill="#48288b" d="M16 25 33 39 22 47ZM84 25 67 39 78 47ZM24 52 42 57 45 64 32 60ZM76 52 58 57 55 64 68 60ZM44 75H56L50 82Z"/><path fill="#9770fb" d="M50 24 58 42 50 57 42 42Z"/>',
 '<path fill="white" d="M3 33 33 44 45 59 49 26 59 15 79 23 61 26 58 53 96 28 78 65 52 73 16 86 33 66Z"/><path fill="#99eaff" d="M3 33 45 59 33 66ZM58 53 96 28 52 73 38 62ZM52 73 16 86 37 68Z"/><path fill="#14568e" d="M59 15 79 23 63 22ZM52 73 60 54 78 65Z"/><path fill="#d7f9ff" d="M58 54 42 35 20 11 33 44 45 59Z"/>',
@@ -56,7 +67,7 @@ try{let saved=JSON.parse(localStorage.getItem(key));if(saved){
 function persist(){try{localStorage.setItem(key,JSON.stringify(s))}catch{}}
 function toast(t){clearTimeout(toastTimer);$('toast').textContent=t;toastTimer=setTimeout(()=>$('toast').textContent='',3200)}
 function stop(){if(worker){worker.terminate();worker=null;persist();$('go').textContent='✦　自动排布';$('progress').textContent='已停止，保留当前最好摆法'}}
-function before(){pending=0;stop();historyStack.push(JSON.stringify(s));if(historyStack.length>35)historyStack.shift();selected=-1;$('progress').textContent='优先总星数，其次特性格与相邻关系'}
+function before(){pending=0;stop();historyStack.push(JSON.stringify(s));if(historyStack.length>35)historyStack.shift();selected=-1;$('progress').textContent=''}
 function undo(){pending=0;if(!historyStack.length)return;stop();s=JSON.parse(historyStack.pop());selected=-1;$('progress').textContent='已撤销';render()}
 function repair(){
  s.pins=s.pins.filter(i=>s.open[i]&&s.pick[s.grid[i]]);
@@ -72,15 +83,9 @@ function repair(){
 function changeBoard(id){
  before();startBoard(s,id);action='move';render();toast('已切换到新芯盒的初始格，持有卡片已保留')
 }
-function setOpen(all){
- before();s.expand=0;s.planned=[];
- if(all){
-  const route=unlockRoute(s.board,cells.map(()=>true),s.steps);
-  s.open=route.open;s.steps=route.steps;repair()
- }else{
-  startBoard(s,s.board);action='move';toast('已回到初始格，卡片留在候选区')
- }
- render()
+function resetBoard(){
+ before();startBoard(s,s.board);action='move';
+ toast('已回到初始格，卡片留在候选区');render()
 }
 function syncTeam(state,names){
  state.roles=names.map(name=>{
@@ -208,7 +213,7 @@ function draw(){
   let inner=shut?lockSvg:'',title=xy(i)+' '+(sp?'特性格 ':'');
   if(isRole){
    style+='--hi:'+['#986afe','#41badb','#ef75ad'][role]+';--lo:'+['#5734b9','#235db4','#a73777'][role];
-   title='';inner='<span class="idx">0'+(role+1)+'</span><svg class="art" viewBox="0 0 100 100">'+art[role]+'</svg><span class="powerBadge">战力 '+(playerDetails(role).power??'—')+'</span><strong>'+esc(s.roles[role][0])+'</strong>'
+   title='';inner='<span class="idx">0'+(role+1)+'</span>'+roleArt(s.roles[role][0],role)+'<span class="powerBadge">战力 '+(playerDetails(role).power??'—')+'</span><strong>'+esc(s.roles[role][0])+'</strong>'
   }else if(c){
    style+=color(c);title+=copyLabel(id)+' · 基础 ★'+s.pick[id]+' · '+c.desc;
    const family=copies(baseId(id));
@@ -544,5 +549,10 @@ function run(){
 }
 document.addEventListener('keydown',e=>{if(e.key==='Escape'){cancelGesture();pending=0;selected=-1;draw()}});
 bindPanel();
-$('progress').textContent='优先总星数，其次特性格与相邻关系';
 render();
+modal(`<section class="start-notice">
+ <h3>排布前请注意</h3>
+ <p>当前算法优先提高芯盒总星数。<strong>星数越高，实战表现不一定越好。</strong></p>
+ <p>自动排布还没有充分考虑每位角色能获得的加成、属性是否适合角色，以及心得卡技能能否触发。建议先查看角色面板和卡牌详情，再按队伍需要调整位置。</p>
+ <button class="primary" autofocus onclick="$('dialog').close()">我知道了</button>
+</section>`);

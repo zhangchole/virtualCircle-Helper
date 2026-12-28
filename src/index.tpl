@@ -25,9 +25,8 @@
 </div></section>
 <section class="center">
 <div class="planner">
-<div class="runbar"><span>芯盒排布</span><button class="primary" id="go" onclick="run()">✦　自动排布</button></div>
+<div class="boardtools"><div class="seg"><button id="move" onclick="mode('move')">移动</button><button id="pin" onclick="mode('pin')" title="点选角色或心得卡，固定或解除固定">固定位置</button></div><button onclick="resetBoard()" title="恢复芯盒初始格，保留阵容和候选卡">重置</button><button onclick="undo()" id="undo">撤销</button><button class="primary" id="go" onclick="run()" title="优先总星数，其次特性格与相邻关系">✦　自动排布</button></div>
 <div id="progress" role="status"></div>
-<div class="boardtools"><div class="seg"><button id="move" onclick="mode('move')">移动</button><button id="pin" onclick="mode('pin')" title="点选角色或心得卡，固定或解除固定">固定位置</button></div><button onclick="setOpen(false)" title="恢复芯盒初始格，保留阵容和候选卡">重置</button><button onclick="setOpen(true)">全解锁</button><button onclick="undo()" id="undo">撤销</button></div>
 </div>
 <div class="boardpane"><div class="boardhead"><div><span id="bname"></span><small id="unlocks"></small></div><div id="total"></div></div>
 <div class="board moving" id="board"></div>
