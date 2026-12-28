@@ -12,6 +12,8 @@
 <div class="line"><label>上阵角色</label><small id="teamCount"></small></div>
 <div id="pool" aria-label="角色池"></div>
 <div id="players"></div>
+<div class="line"><label for="teamSense">队伍感知总和</label><input id="teamSense" type="number" min="0" inputmode="numeric" aria-describedby="senseHint"></div>
+<div class="attrnote" id="senseHint">含上阵和场下角色，直接填全队总和。</div>
 <div id="attr"></div>
 
 <hr><div class="line"><label for="expand">可解锁格数</label><input id="expand" type="number" min="0" max="36" placeholder="0"></div>

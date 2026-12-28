@@ -7,14 +7,22 @@ function sample(board,pos,units,lv=1,logic=0,sense=0,will=0){
  return {board,grid,open:cells.map(()=>true),roles:pos.map(()=>['R',logic,sense,will]),n:pos.length,pos,fixed:true,pick:Object.fromEntries(Object.values(units).map(id=>[id,lv])),limit:0,deep:'3'}
 }
 function score(...args){const s=sample(...args);assert(valid(s));return makeScorer(s)(s.grid,s.pos,true)}
-assert.equal(score(13001,[0,3,24],{2:93205}).total,9+1+8+8)
+assert.equal(score(13001,[0,3,24],{2:93205}).total,9+1+8+10)
+for(const board of [13001,14002]){
+ for(const [logic,bonus] of [[239,0],[240,1],[1200,5],[1440,5]]){
+  const r=score(board,[0],{2:92303,3:92203,4:92101,5:92401},1,logic);
+  assert.deepEqual(r.rows.map(x=>x.bonus),[bonus,bonus,0,0]);
+ }
+ assert.equal(score(board,[0,3,24],{2:92303},1,480).rows[0].bonus,15);
+ assert.equal(score(board,[0,3,24],{12:92101}).rows[0].bonus,0);
+}
 assert.equal(score(13001,[0,3],{2:93205}).total,6+1+8)
 assert.equal(score(13001,[0],{14:93205}).total,4)
 assert.equal(score(13001,[0],{2:92101,3:93101},1,100).total,3+2+2+2+4)
 assert.equal(score(13002,[0,24],{4:92402}).total,6+1+4)
-assert.equal(score(13003,[0],{2:94101},9,0,0,3000).total,33)
+assert.equal(score(13009,[0],{2:94101},9,0,0,3000).total,33)
 assert.equal(score(12004,[0],{2:91101},1,0,0,200).total,7)
-assert.equal(score(13004,[0],{2:91101},1,0,300,0).total,7)
+assert.equal(score(13004,[0],{2:91101},1,0,300,0).total,6)
 assert.equal(score(13001,[0],{2:92203,9:92101}).rows[0].score,7)
 assert.equal(score(13001,[0],{2:92203,3:92101}).rows[0].score,3)
 assert.equal(score(13001,[0],{2:93403,9:92101}).rows[1].score,3)
@@ -161,3 +169,32 @@ solve(mixed,r=>result=r);
 assert(result.done&&result.pos[0]===21&&result.g[20]===93101);
 for(const i of sq(21))assert(!result.g[i]);
 console.log('Independent 2x2 character and card pins passed');
+
+function withTotal(teamSense,...args){
+ const v=sample(...args);v.teamSense=teamSense;
+ return makeScorer(v)(v.grid,v.pos,true)
+}
+for(const id of [13002,14003]){
+ for(const [p,stars] of [[0,0],[299,0],[300,1],[1500,5],[1800,5],[null,2]]){
+  const r=withTotal(p,id,[0],{2:91101,3:91401,4:92303},1,0,600);
+  assert.deepEqual(r.rows.map(x=>x.bonus),[stars,stars,0])
+ }
+ const v=sample(id,[0],{2:91101,3:92303});
+ v.open=cells.map(i=>[0,1,2,6,7].includes(i));v.grid[3]=0;v.limit=1;
+ for(const total of [0,1500]){
+  v.teamSense=total;solve(v,r=>result=r);
+  assert.equal(result.g[2],total?91101:92303)
+ }
+}
+for(const id of [13004,14005]){
+ const r=withTotal(1800,id,[0,4,20],{2:91101,3:91401,14:92303,15:92201});
+ assert.deepEqual(r.rows.map(x=>x.bonus),[5,10,5,0]);
+ assert.equal(score(id,[0,4],{2:92101}).extra,0);
+ assert.deepEqual(boardEffects(boards[id],[0],0,99),{});
+ assert.equal(boardEffects(boards[id],[0],0,100)['驻场加成'],10)
+}
+assert.equal(withTotal(1500,12004,[0],{2:93405,3:91101}).rows[1].score,3);
+assert.equal(withTotal(1500,12004,[0],{2:92201},1,0,0).rows[0].score,5);
+assert.equal(withTotal(1500,12004,[0],{2:92201},1,0,200).rows[0].score,7);
+assert.equal(boards[13009].open.filter(Boolean).length,8);
+console.log('Team total, individual perception, optimizer and corner rules passed');

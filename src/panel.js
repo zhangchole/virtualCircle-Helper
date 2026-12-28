@@ -25,28 +25,24 @@ function playerDetails(k){
    mods[key]=(mods[key]||0)+(scale[j]?stats.total:values[r.star-1][j])
   })
  }
- const perStar=boards[s.board].name==='聚光灯'?2:1;
+ const type=boards[s.board].name;
+ const perStar=type.startsWith('聚光灯')?2:1;
+ const extraHp=type==='合锋破阵'&&stats.total>=100?3*stats.total:0;
  const bonus=perStar*stats.total;
  const values=fields.map((name,j)=>{
   const v=base?.[j]||0,m=mods[name]||0;
-  return j<2?(v+bonus*(j?15:1))*(1+m/100):v+m
+  return j<2?(v+(j?bonus*15+extraHp:bonus))*(1+m/100):v+m
  });
  return {base,links,mods,effects,values,power:base?estimatePower(values,mods):null}
 }
-function strategyNote(d){
- if(s.pos.length!==3||!d.base)return '';
+function strategyNote(k,d){
  const type=boards[s.board].name;
- if(type==='村好剑'){
-  const values=d.values.slice(4).map((v,j)=>fields[j+4]+' '+Math.round(v*1.25));
-  return '<div class="pnote">驻场克制时仅对应项生效 · '+values.join(' / ')+'</div>'
- }
- if(type==='合锋破阵'){
-  const team=s.pos.map((_,i)=>playerDetails(i));
-  if(!team.every(row=>row.base))return '<div class="pnote">填齐全队战斗属性可查看策略取值</div>';
-  const highest=j=>Math.round(Math.max(...team.map(row=>row.values[j])));
-  return '<div class="pnote">策略取值 · 会心 '+highest(4)+' / 破招 '+highest(6)+'</div>'
- }
- return ''
+ if(type==='合锋破阵'&&stats.total>=100)return '<div class="pnote">已计入额外抗压 +'+3*stats.total+'</div>';
+ if(type!=='村好剑')return '';
+ const notes=[];
+ if(s.pos.length>=2)notes.push('2 号位首次登场后，全队驻场增伤 +15%');
+ if(k===0&&stats.total>=50)notes.push('1 号位克制对手时，对抗结束后对应属性 +25%'+(d.base?' · '+d.values.slice(4).map((v,j)=>fields[j+4]+' '+Math.round(v*1.25)).join(' / '):''));
+ return notes.length?'<div class="pnote">'+notes.join('<br>')+'</div>':''
 }
 function panelHTML(k,d){
  const [name,l,p,w]=s.roles[k],attrs=[w,l,p],{values,base,links,power}=d;
@@ -62,7 +58,7 @@ function panelHTML(k,d){
  attrs.map((v,j)=>row(['意志','逻辑','感知'][j],grade(v),'('+v+')')).join('')+
  '<h4>角色属性</h4>'+lines.slice(0,4).join('')+'<h4>对抗属性</h4>'+lines.slice(4).join('')+
  (Object.keys(d.effects).length?'<div class="pnote">芯盒 · '+Object.entries(d.effects).map(([a,v])=>(a==='连携加成'?'援助增伤':a==='驻场加成'?'驻场增伤':a)+' +'+v+'%').join('、')+'</div>':'')+
- strategyNote(d)+'<div class="power">综合战力 <b>'+(power??'—')+'</b></div><div class="pnote">'+
+ strategyNote(k,d)+'<div class="power">综合战力 <b>'+(power??'—')+'</b></div><div class="pnote">'+
  (base?'相邻心得卡 '+links.length+' 张 · 绿色为相对基础值的增量':'请点击「战斗属性」填写面板数值')+'</div>'
 }
 function editBase(k){

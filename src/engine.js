@@ -49,27 +49,28 @@ function coversSpecial(board,p){return sq(p).some(i=>board.special[i])}
 function boardEffects(board,pos,k,stars){
  const type=board.name,hit=coversSpecial(board,pos[k]),add={};
  if(type==='区域骑士'&&hit)add['驻场加成']=20;
- if(type==='合锋破阵'&&hit)add['连携加成']=20;
+ if(type==='合锋破阵'&&stars>=100)add['驻场加成']=stars/10;
  if(type==='三角进攻'&&pos.length===3)add['连携加成']=20;
- if(type==='聚光灯'&&pos.length===1)add['驻场加成']=stars/10;
- if(type==='村好剑'&&pos.length>=2)add['同接减伤']=10;
+ if(type.startsWith('聚光灯')&&pos.length===1)add['驻场加成']=stars/10;
  return add
 }
 function makeScorer(s){
  const board=boards[s.board], type=board.name,team=s.roles.slice(0,s.n);
- const logic=team.reduce((a,r)=>a+r[1],0),sense=team.reduce((a,r)=>a+r[2],0);
+ const logic=team.reduce((a,r)=>a+r[1],0),sense=s.teamSense??team.reduce((a,r)=>a+r[2],0);
+ const senseStars=Math.min(5,Math.floor(sense/300));
  const tag={},caps={};for(const id in s.pick){tag[id]=cards[baseId(id)].tag;caps[id]=10+cards[baseId(id)].rank*5}
- const links=new Int8Array(36),L=new Int32Array(36),P=L.slice(),W=L.slice(),star=L.slice();
+ const links=new Int8Array(36),L=new Int32Array(36),P=L.slice(),W=L.slice(),corner=new Uint8Array(36),star=L.slice();
  let last='',boosted=0;
  function evaluate(g,pos,detail=false){
   const key=pos.join();
   if(key!==last){
    last=key;
-   boosted=['区域骑士','合锋破阵'].includes(type)?pos.filter(p=>coversSpecial(board,p)).length:0;
-   links.fill(0);L.fill(0);P.fill(0);W.fill(0);
+   boosted=type==='区域骑士'?pos.filter(p=>coversSpecial(board,p)).length:0;
+   links.fill(0);corner.fill(0);L.fill(0);P.fill(0);W.fill(0);
    pos.forEach((r,k)=>{
-    const [name,l,p,w]=team[k],occupied=sq(r);
+    const [name,l,p,w]=team[k],occupied=sq(r),atCorner=[0,4,24,28].includes(r);
     for(const i of cells)if(areas[i][3].some(j=>occupied.includes(j))){
+      if(atCorner)corner[i]=1;
       links[i]++;L[i]=Math.max(L[i],l);P[i]=Math.max(P[i],p);W[i]=Math.max(W[i],w)
     }
    })
@@ -142,8 +143,9 @@ function makeScorer(s){
   const rows=[];
   for(const i of list){
    const id=g[i],t=tag[id],r=links[i],special=board.special[i];let bonus=0;
-   if(type==='三角进攻')bonus=([2,3].includes(t)?Math.floor(logic/240):0)+(pos.length>=3&&r>=2?8:0);
-   else if(type==='区域骑士'||type==='合锋破阵')bonus=([1,4].includes(t)?Math.min(type==='区域骑士'?5:Infinity,Math.floor(sense/300)):0)+(type==='区域骑士'&&pos.length===2&&special?4:0);
+   if(type==='三角进攻')bonus=([2,3].includes(t)?Math.min(5,Math.floor(logic/240)):0)+(pos.length>=3&&r>=2?10:0);
+   else if(type==='区域骑士')bonus=([1,4].includes(t)?senseStars:0)+(pos.length===2&&special?4:0);
+   else if(type==='合锋破阵')bonus=([3,4].includes(t)?senseStars:0)+(pos.length===3&&corner[i]?5:0);
    else bonus=Math.floor(W[i]/200);
    const raw=star[i]+bonus,score=Math.min(caps[id],raw);
    total+=score;extra+=bonus;cardSum+=star[i]-s.pick[id];overflow+=raw-score;
@@ -152,7 +154,7 @@ function makeScorer(s){
   }
   // Integer lexicographic objectives: stars, special-slot cards, player contacts.
   const value=total*10000+feat*100+touch+boosted/10;
-  const audience=type==='区域骑士'?30*Math.min(50,total)+60*Math.max(0,total-50):0;
+  const audience=30*Math.min(50,total)+60*Math.max(0,total-50);
   return detail?{value,total,feat,boosted,audience,touch,linked,rows,base,extra,cardSum,overflow,logic,sense}:value
  }
  return evaluate

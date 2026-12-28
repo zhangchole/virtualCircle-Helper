@@ -25,6 +25,7 @@ h2 i{font:700 12px/24px Consolas,monospace;color:var(--v);background:var(--soft)
 .players input{width:100%;padding:8px 2px;text-align:center;font-size:13px;background:#fafbfe}
 input[type=number]{appearance:textfield}input::-webkit-inner-spin-button{appearance:none}.players small{letter-spacing:0;color:var(--muted);font-size:12px}
 .players .name{color:var(--v);background:var(--soft);font-weight:700}
+#teamSense{width:108px;text-align:center}#teamSense::placeholder{font-size:12px}
 #attr{font-size:12px;color:#60647c;display:flex;justify-content:space-between;margin-bottom:17px}#attr b{color:var(--ink)}
 .check{gap:7px;font-weight:400;font-size:13px}hr{border:0;border-top:1px solid var(--edge);margin:16px 0}
 #limit{width:75px;text-align:center}.body .line+.line{margin-top:10px}#deep,#limit{font-size:13px}

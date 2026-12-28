@@ -10,7 +10,8 @@ function icon(t){return '<svg class="symbol" viewBox="0 0 32 32"><path fill="cur
 const lockSvg='<svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3M12 14v3"/></svg>';
 const esc=t=>String(t).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;');
 const xy=i=>'ABCDEF'[i%6]+(1+Math.floor(i/6));
-const rules={'三角进攻':'芯盒逻辑每满 240，闪避、会心卡 +1★。上阵 3 人时，贴住至少 2 人的卡再 +8★，援助增伤 +20%。','区域骑士':'全队感知每满 300，格挡、破招卡 +1★。每张最多 +5★。恰好 2 人时，特性格上的卡再 +4★。角色占用特性格时驻场增伤 +20%。','村好剑':'相邻角色最高意志每满 200，该卡 +1★。至少 2 人时同接减伤 +10%，3 人驻场克制时该项对抗值本回合 +25%。','聚光灯':'只上阵 1 人。角色意志每满 200，相邻卡 +1★。驻场增伤每星 +0.1%。','合锋破阵':'全队感知每满 300，格挡、破招卡 +1★。占用特性格的角色援助增伤 +20%。上阵 3 人时会心、破招策略取队伍对应最高值。'};
+const rules={'三角进攻':'芯盒逻辑每满 240，闪避、会心卡 +1★，逻辑最多为每张卡加 5★。上阵 3 人时，同时相邻至少 2 名角色的卡再 +10★，援助增伤 +20%。','区域骑士':'全队感知每满 300，格挡、破招卡 +1★。每张最多 +5★。恰好 2 人时，特性格上的卡再 +4★。角色占用特性格时驻场增伤 +20%。','村好剑':'相邻角色最高意志每满 200，该卡 +1★。至少 2 人时，2 号位首次登场后全队驻场增伤 +15%。总星数达到 50 时，1 号位克制对手后，对应属性在对抗结束后 +25%。','聚光灯':'只上阵 1 人。角色意志每满 200，相邻卡 +1★。每星共加 2 攻击、30 抗压和 0.1% 驻场增伤。','合锋破阵':'队伍感知每满 300，会心、破招卡各 +1★，感知最多加 5★。上阵 3 人时，邻接角落角色的卡额外 +5★。总星数达到 100 后，每星额外加 3 抗压和 0.1% 驻场增伤。'};
+rules['聚光灯++']=rules['聚光灯'];
 function demo(){
  const pos=[14,24,4],grid=cells.map(()=>0),open=cells.map(i=>![0,1,6,7,12,23,28,29,33,34,35].includes(i));
  const pick={92101:5,92102:3,92201:5,92303:5,92401:4,92402:4,93101:6,93102:6,93205:5,93301:4,93403:6,94301:7,94402:5};
@@ -35,6 +36,8 @@ function check(x){
  return x
 }
 try{let saved=JSON.parse(localStorage.getItem(key));if(saved){
+ if(saved.board===13003)saved.board=13009;
+ if(!Number.isSafeInteger(saved.teamSense)||saved.teamSense<0)saved.teamSense=null;
  saved.pins=cells.filter(i=>saved.grid[i]&&Array.isArray(saved.pins)&&saved.pins.includes(i));
  const legacy=!saved.members;
  saved.rolePins??={};
@@ -157,10 +160,17 @@ function controls(){
  $('presets').querySelector('select').title=rules[boards[s.board].name];
  $('presets').querySelector('button').title=rules[boards[s.board].name];
  drawTeam();
+ $('teamSense').value=s.teamSense??'';
  $('limit').value=s.limit||'';$('deep').value=s.deep
 }
 const clamp=(n,max=9999)=>Math.min(max,Math.max(0,Math.floor(+n||0)));
 
+$('teamSense').oninput=e=>{
+ const value=e.target.value===''?null:clamp(e.target.value,Number.MAX_SAFE_INTEGER);
+ if((s.teamSense??null)===value)return;
+ before();s.teamSense=value;draw()
+};
+$('teamSense').onchange=e=>{e.target.value=s.teamSense??''};
 $('limit').onchange=e=>{
  const limit=clamp(e.target.value,32);
  if(limit&&limit<s.pins.length){e.target.value=s.limit||'';return toast('上限不能低于已固定的卡片数')}
@@ -183,7 +193,8 @@ function draw(){
  stats=makeScorer(s)(s.grid,s.pos,true);
  const b=boards[s.board],used=s.pos.flatMap(sq),open=s.open.filter(Boolean).length;
  $('state').textContent=s.label;$('undo').disabled=!historyStack.length;
- $('attr').innerHTML='<span>芯盒逻辑 <b>'+stats.logic+'</b></span><span>队伍感知 <b>'+stats.sense+'</b></span>';
+ $('teamSense').placeholder=s.teamSense==null?'估算 '+stats.sense:'全队总和';
+ $('attr').innerHTML='<span>芯盒逻辑 <b>'+stats.logic+'</b></span><span>队伍感知'+(s.teamSense==null?'（按上阵估算）':'')+' <b>'+stats.sense+'</b></span>';
  $('bname').textContent=b.name;$('unlocks').textContent=(s.board>=14000?'PVP':'PVE')+'　·　已解锁 '+open+' / 36';
  $('total').innerHTML='<span>总星数</span>★ '+(valid(s)?stats.total:'—');
  $('used').textContent='心得卡 '+stats.rows.length+' / '+Math.min(s.limit||36,Math.max(0,open-4*s.n));
@@ -230,7 +241,7 @@ function draw(){
  $('route').querySelector('summary').textContent='开格顺序 · '+s.steps.length+' 步';
  $('steps').textContent='初始格：'+cells.filter(i=>b.open[i]).map(xy).join('、')+(s.steps.length?'。随后：'+s.steps.map(xy).join(' → '):'');
  $('hint').textContent=action==='pin'?'点击角色或心得卡固定位置，再点一次解除':!valid(s)?'角色需要 2×2 空间，请点绿色 ＋ 或填写可解锁格数后自动排布。':pending?'待上阵：'+copyLabel(pending)+'，点击空格或替换在场卡片。':selected>=0?'点击目标格移动或交换，再点原格取消。也可按住直接拖动。':'点绿色 ＋ 开格 · 拖动角色或心得卡换位 · 点错可撤销';
- $('summary').innerHTML=Object.entries({'基础星':stats.base,'卡片联动':stats.cardSum,'芯盒与人数':stats.extra+3*s.pos.length,'封顶扣除':stats.overflow,'特性格卡':stats.feat,...(b.name==='区域骑士'?{'同接加成':stats.audience}:{})}).map(([k,v])=>'<div>'+k+'<b>'+v+'</b></div>').join('');
+ $('summary').innerHTML=Object.entries({'基础星':stats.base,'卡片联动':stats.cardSum,'芯盒与人数':stats.extra+3*s.pos.length,'封顶扣除':stats.overflow,'特性格卡':stats.feat,'同接加成':stats.audience}).map(([k,v])=>'<div>'+k+'<b>'+v+'</b></div>').join('');
  const row=stats.rows.find(r=>r.i===selected);
  $('inspect').innerHTML=row?'<b>'+copyLabel(row.id)+' · '+xy(row.i)+'　★ '+row.score+'</b> <button onclick="togglePin('+row.i+')">'+(s.pins.includes(row.i)?'解除固定':'固定位置')+'</button> '+(s.pins.includes(row.i)?'':'<button onclick="removeAt('+row.i+')">撤下</button>')+'<br>'+cards[baseId(row.id)].desc+'<br>基础 '+row.star+'　'+row.trace.map(([j,v])=>(j===row.i?'自身':copyLabel(s.grid[j]))+' +'+v).join('　')+'　芯盒 +'+row.bonus+(row.raw>row.score?'　封顶扣除 '+(row.raw-row.score):'')+adjacentStats(row):action==='pin'?'角色固定后占用的四格都会保留。'+(pinCount?' <button onclick="before();s.pins=[];s.rolePins={};repair();render()">全部解除</button>':''):'';
  $('breakdown').innerHTML=stats.rows.map(r=>'<div class="line" onclick="mode(\'move\');clickCell('+r.i+')"><b>'+xy(r.i)+' '+copyLabel(r.id)+'</b><span>'+r.star+' 基础 + '+(r.raw-r.bonus-r.star)+' 联动 + '+r.bonus+' 芯盒'+(r.raw>r.score?' − '+(r.raw-r.score):'')+' = ★ '+r.score+'</span></div>').join('')+'<p>每名角色额外 +3★，共 '+s.pos.length*3+'★。相邻角色的卡片 '+stats.linked+' 张，共 '+stats.touch+' 对相邻关系。</p>';
@@ -492,8 +503,8 @@ function info(id){
 function help(){modal(`<h3>排布规则</h3>
 <h4>如何使用</h4>点击角色上阵或下阵，填写面板数值。用 + 选卡，再次点 + 可增加同名卡，各张可单独选 1–9 星。拖动棋子可换位，拖动卡库中带 ⠿ 的副本可上阵或替换，× 删除该张。
 <h4>开格顺序</h4>在棋盘直接点绿色 ＋ 可解锁相邻格，斜角不算。点错使用「撤销」。「重置」回到芯盒初始格，保留角色和卡库。「全解锁」按相邻规则打开全部格子。开格顺序随布局保存。
-<h4>开格规划</h4>填写游戏中剩余的可解锁格数。自动排布会保留所有已开格，并按顺序打开新格。规划完成后次数归零，撤销可回到规划前。<h4>搜索目标</h4>每位角色占 2×2，每张卡占 1 格，同名卡可重复，每张有独立星数，同名摆放效果按各自满足的条件累加。规划新格时允许少放卡以保留空位收益。只排已开格时按容量、上限和库存尽量放满。先最大化总星数，再优先让有特性的卡覆盖更多特性格，再比较卡与角色的相邻对数，仍相同则优先让可获得驻场或援助加成的角色覆盖特性格。特性格计数仅代表覆盖，不保证已激活。未估算战斗胜率。
-<h4>如何加星</h4>普通相邻按上下左右，周围 8 格含对角，同一角色只算一次。每名角色另加 3 星。基础星、卡片效果和芯盒加成相加后，绿 / 蓝 / 紫 / 橙卡分别封顶 15 / 20 / 25 / 30 星。芯盒逻辑和队伍感知按上阵角色求和。空特性格始终显示三角底纹，放入心得卡后以 ◆ 标记，没有通用倍率。三角进攻上阵 3 人时，同时相邻至少 2 名角色的卡再加 8 星。头像仅标记位置。<h4>角色属性与综合战力</h4>悬停棋盘中的角色查看面板，触屏可在移动模式轻点。请在左侧填写未加成面板。加成来自芯盒和直接相邻的心得卡，攻击与抗压先叠加固定值，再乘百分比。综合战力为估算，未计入风格、突破、被动、对手和局内临时效果。未知角色需填写基础值。
+<h4>开格规划</h4>填写游戏中剩余的可解锁格数。自动排布会保留所有已开格，并按顺序打开新格。规划完成后次数归零，撤销可回到规划前。<h4>搜索目标</h4>每位角色占 2×2，每张卡占 1 格，同名卡可重复，每张有独立星数，同名摆放效果按各自满足的条件累加。规划新格时允许少放卡以保留空位收益。只排已开格时按容量、上限和库存尽量放满。先最大化总星数，再优先让有特性的卡覆盖更多特性格，再比较卡与角色的相邻对数，仍相同则优先让区域骑士中可获得驻场加成的角色覆盖特性格。特性格计数仅代表覆盖，不保证已激活。未估算战斗胜率。
+<h4>如何加星</h4>普通相邻按上下左右，周围 8 格含对角，同一角色只算一次。每名角色另加 3 星。基础星、卡片效果和芯盒加成相加后，绿 / 蓝 / 紫 / 橙卡分别封顶 15 / 20 / 25 / 30 星。芯盒逻辑取上阵角色逻辑之和。队伍感知总和包含场下角色，留空时仅按上阵角色估算。相邻角色感知按个人填写值计算。前 50 星每星同接 +30，之后每星 +60。空特性格始终显示三角底纹，放入心得卡后以 ◆ 标记，没有通用倍率。三角进攻每满 240 逻辑，闪避、会心卡各加 1 星，最多加 5 星。上阵 3 人时，同时相邻至少 2 名角色的心得卡额外加 10 星。头像仅标记位置。<h4>角色属性与综合战力</h4>悬停棋盘中的角色查看面板，触屏可在移动模式轻点。请在左侧填写未加成面板。加成来自芯盒和直接相邻的心得卡，攻击与抗压先叠加固定值，再乘百分比。综合战力为估算，未计入风格、突破、被动、对手和局内临时效果。未知角色需填写基础值。
 <h4>结果可信度</h4>小规模自动穷举（最多约 35 万种），大规模使用多次随机重启、局部交换和模拟退火。只有完成穷举才会标明模型内最优。强制穷举可能非常久，可随时停止。未用游戏实测逐项校准，未纳入角色专属技能、战斗加成或局内临时修正。
 `)}
 function run(){
