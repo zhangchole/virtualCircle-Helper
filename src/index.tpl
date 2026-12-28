@@ -1,9 +1,8 @@
 <!doctype html><html lang="zh-CN">
 <!-- PolyForm Noncommercial License 1.0.0 https://polyformproject.org/licenses/noncommercial/1.0.0 --><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>虚环 · 芯盒排布助手</title><style>/*CSS*/</style></head>
 <body>
-<header><div class="wrap top"><div class="brand"><svg width="37" height="37" viewBox="0 0 40 40"><path fill="#6538eb" d="M1 11 20 0l19 11-19 11zM1 16l16 9v14L1 30zM39 16l-16 9v14l16-9z"/><path fill="white" d="m12 11 8-5 8 5-8 5z"/></svg><div>虚环 <span>/</span> 芯盒排布助手</div></div><div class="tools"><button onclick="help()">ⓘ 规则说明</button></div></div></header>
+<header><div class="wrap top"><h1 class="brand"><svg width="37" height="37" viewBox="0 0 40 40"><path fill="#6538eb" d="M1 11 20 0l19 11-19 11zM1 16l16 9v14L1 30zM39 16l-16 9v14l16-9z"/><path fill="white" d="m12 11 8-5 8 5-8 5z"/></svg><div>虚环 <span>/</span> 芯盒排布助手</div></h1><div class="tools"><button onclick="help()">ⓘ 规则说明</button></div></div></header>
 <main class="wrap">
-<div class="headline"><div><small>VIRTUAL CIRCLE　/　CORE BOX</small><h1>芯盒工作台</h1></div><div class="tools"><span id="state"></span><button onclick="resetDemo()">↻ 示例阵容</button></div></div>
 <div class="layout">
 <section class="left pane">
 <h2><i>01</i>阵容设置</h2>
@@ -25,7 +24,7 @@
 <section class="center">
 <div class="boardpane"><div class="boardhead"><div><span id="bname"></span><small id="unlocks"></small></div><div id="total"></div></div>
 <div class="board moving" id="board"></div>
-<div class="legend"><span><b>△</b> 特性格</span><span>▧ 已锁定</span><span>★ 结算星数</span><span id="used"></span></div></div>
+<div class="legend"><span><b>△</b> 特性格</span><span class="key-next">可解锁</span><span class="key-open">已解锁</span><span id="used"></span></div></div>
 <div class="boardtools"><div class="seg"><button id="move" onclick="mode('move')">移动</button><button id="pin" onclick="mode('pin')" title="点选角色或心得卡，固定或解除固定">固定位置</button></div><button onclick="setOpen(false)" title="恢复芯盒初始格，保留阵容和候选卡">重置</button><button onclick="setOpen(true)">全解锁</button><button onclick="undo()" id="undo">撤销</button></div>
 <div class="hint" id="hint"></div><div id="planRoute" hidden></div><details id="route" hidden><summary></summary><div id="steps"></div></details>
 <div class="pane calc"><div id="summary"></div><div id="inspect"></div><details id="details"><summary>查看全部得分明细</summary><div id="breakdown"></div></details></div>

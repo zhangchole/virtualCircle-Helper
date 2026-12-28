@@ -1,18 +1,18 @@
 <!doctype html><html lang="zh-CN">
 <!-- PolyForm Noncommercial License 1.0.0 https://polyformproject.org/licenses/noncommercial/1.0.0 --><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>虚环 · 芯盒排布助手</title><style>*{box-sizing:border-box}
 :root{--v:#653de4;--soft:#f1edff;--ink:#202137;--muted:#71758b;--edge:#e4e5ef}
-body{margin:0;font:14px/1.5 "Segoe UI","Microsoft YaHei",sans-serif;color:var(--ink);background:#f5f6fb}
+body{margin:0;font:14px/1.5 "Segoe UI","Microsoft YaHei",sans-serif;color:var(--ink);background-color:#f3f5fa;background-image:radial-gradient(#cdd2e077 .8px,transparent .9px);background-size:16px 16px}
 button,input,select{font:inherit;color:inherit;background:white;border:1px solid var(--edge);border-radius:8px;padding:7px 11px;min-width:0}
 button,select,summary,.check{cursor:pointer}button{white-space:nowrap;font-weight:550;transition:background .15s,border-color .15s}
 button:hover:not(:disabled){background:var(--soft);border-color:#b8a5ff;color:var(--v)}button:disabled{opacity:.45;cursor:default}
 input:focus,select:focus,button:focus-visible{outline:2px solid #a38cf7;outline-offset:1px}input[type=checkbox]{accent-color:var(--v);margin:0;width:15px;height:15px}
 .wrap{width:min(1410px,96%);margin:auto}header{background:#fff;border-bottom:1px solid var(--edge)}
-.top,.headline,.tools,.brand,.line,.boardhead,.legend,.boardtools,.check,h2,.counter,.cardrow,#summary,.seg{display:flex;align-items:center}
-.top,.line,.headline,.boardhead,.legend,.boardtools{justify-content:space-between}
-.top{height:66px}.brand{gap:12px;font-size:19px;letter-spacing:.2px;font-weight:750}.brand span{color:#c6c3da;padding:0 6px;font-weight:400}.tools{gap:8px;font-size:13px}.tools button:first-child{border:0;background:transparent}.headline{padding:21px 2px 16px}small{display:block;font:700 10px/1.5 'Segoe UI',sans-serif;letter-spacing:2px;color:var(--v)}
-h1{font-size:25px;margin:1px 0 0}.headline .tools{color:var(--muted)}
-#state{font-size:12px;background:#ece8ff;color:#6240c9;padding:4px 10px;border-radius:20px}
-.layout{display:grid;grid-template-columns:minmax(247px, .83fr) minmax(422px,1.46fr) minmax(300px,1fr);gap:18px;align-items:start}
+.top,.tools,.brand,.line,.boardhead,.legend,.boardtools,.check,h2,.counter,.cardrow,#summary,.seg{display:flex;align-items:center}
+.top,.line,.boardhead,.legend,.boardtools{justify-content:space-between}
+.top{height:66px}.brand{margin:0;gap:12px;font-size:19px;letter-spacing:.2px;font-weight:750}.brand span{color:#c6c3da;padding:0 6px;font-weight:400}.tools{gap:8px;font-size:13px}.tools button:first-child{border:0;background:transparent}small{display:block;font:700 10px/1.5 'Segoe UI',sans-serif;letter-spacing:2px;color:var(--v)}
+
+
+.layout{padding-top:12px;display:grid;grid-template-columns:minmax(247px, .83fr) minmax(422px,1.46fr) minmax(300px,1fr);gap:18px;align-items:start}
 .pane{border:1px solid var(--edge);background:white;border-radius:16px;overflow:hidden;box-shadow:0 4px 14px #22224404}
 h2{font-size:17px;gap:9px;margin:0;padding:17px 18px;border-bottom:1px solid var(--edge)}
 h2 i{font:700 12px/24px Consolas,monospace;color:var(--v);background:var(--soft);padding:0 6px;border-radius:6px}
@@ -33,13 +33,40 @@ input[type=number]{appearance:textfield}input::-webkit-inner-spin-button{appeara
 .primary{width:100%;font-size:16px;margin-top:18px;border:none;background:linear-gradient(115deg,#7048f0,#5431cf);color:white;height:47px;border-radius:10px;box-shadow:0 6px 14px #5b38df28}
 .primary:hover:not(:disabled){background:#4524bb;color:white}
 #progress,.hint,.note,footer{font-size:12px;color:var(--muted)}#progress{margin-top:12px;text-align:center}
-.boardpane{padding:16px 5% 14px;background:radial-gradient(circle at 35% 0,#39365d,transparent 55%),#1a1a32;color:white;border-radius:18px;box-shadow:0 8px 18px #13133214}
+.boardpane{padding:16px 5% 14px;background:repeating-linear-gradient(0deg,#ffffff03 0 1px,transparent 1px 4px),linear-gradient(150deg,#383d48,#22252f 70%);color:white;border-radius:12px;box-shadow:0 10px 25px #13133222}
 .boardhead{margin-bottom:12px}#bname{font-size:19px;font-weight:750}#unlocks{color:#c4c4df;letter-spacing:.6px;font-weight:500;font-size:12px}#total{font-size:32px;line-height:1.15;font-weight:750;color:#ffda6d;letter-spacing:-1px}#total span{font-size:13px;color:#c8c8da;letter-spacing:0;font-weight:500;margin-right:10px}
-.board{display:grid;grid-template-columns:repeat(6,1fr);grid-template-rows:repeat(6,1fr);gap:5px;width:100%;aspect-ratio:1;container-type:inline-size;position:relative}
-.tile{padding:0;position:relative;display:flex;flex-direction:column;align-items:center;justify-content:center;background:#303049;border:1px solid #464662;border-radius:9px;color:#8486a3;overflow:hidden;white-space:normal}
+.board{display:grid;grid-template-columns:repeat(6,1fr);grid-template-rows:repeat(6,1fr);gap:1.45%;width:100%;aspect-ratio:1;container-type:inline-size;position:relative}
+.tile{padding:0;position:relative;display:flex;flex-direction:column;align-items:center;justify-content:center;background:#303049;border:1px solid #464662;border-radius:2px;color:#8486a3;overflow:hidden;white-space:normal}
 .tile:hover:not(:disabled){background:#414365;color:#fff;border-color:#fff}
-.tile.shut{background:repeating-linear-gradient(130deg,#212137 0 6px,#26263e 6px 8px);border-color:#353452;color:#61607c}
-.tile.special.empty{border:1px dashed #b4a0ff;background:#3a325e;color:#c8b4ff}
+.boardhead{border-bottom:1px solid #ffffff21;padding-bottom:10px}
+.board .tile:is(.empty,.shut){
+ --plate:#b6bec6;--ink-cell:#45515e;--tick:#e5edf4a6;
+ background:repeating-linear-gradient(0deg,#1317220a 0 1px,transparent 1px 3px),var(--plate);
+ color:var(--ink-cell);border:1px solid #ffffff25;border-radius:1px;isolation:isolate
+}
+.board .tile.shut{--plate:#505661;--ink-cell:#c0c8d2;--tick:#bcc7d877;cursor:not-allowed}
+.board .tile.shut.unlockable{
+ --plate:#514957;--ink-cell:#ffcefa;--tick:#ffe4fb;
+ cursor:pointer;border:2px solid #f6a8e7;box-shadow:inset 0 0 10px #ff87e140,0 0 7px #ff89df77
+}
+.board .tile:is(.shut,.empty)::after{
+ content:'';position:absolute;inset:2px;pointer-events:none;border:1px solid var(--tick);
+ mask:linear-gradient(90deg,#000 12%,transparent 12% 88%,#000 88%),linear-gradient(#000 12%,transparent 12% 88%,#000 88%);mask-composite:intersect
+}
+.board .tile.empty:hover:not(:disabled){--plate:#d7e0e6;border-color:white}
+.board .tile.unlockable:hover:not(:disabled){--plate:#755571;border-color:#fff1ff;box-shadow:0 0 10px #ff96e7aa}
+.board .tile.unlockable:active{transform:scale(.96)}
+.tile .special-mark,.tile .guides{position:absolute;width:100%;height:100%;inset:0}
+.tile .special-mark{width:76%;height:76%;inset:10% 12% 14%;color:#17203288}
+.empty .special-mark{color:#47556899}
+.tile .guides{opacity:.6}
+.cell-id{position:absolute;top:7%;left:8%;font:600 1.55cqw/1.2 monospace;opacity:.7}
+.cell-status{position:relative;display:grid;place-items:center;font-size:clamp(11px,3cqw,19px);font-weight:700;white-space:nowrap;text-shadow:0 1px 3px #241328,0 0 5px #2f1f2b}
+.cell-status svg{width:4cqw;height:4cqw;stroke-width:2.2;filter:drop-shadow(0 1px 2px #17202a)}
+.legend .key-next,.legend .key-open{display:flex;align-items:center;gap:5px}
+.legend .key-next::before,.legend .key-open::before{content:'';width:9px;height:9px;background:#b6bec6}
+.legend .key-next::before{border:1px solid #f6a8e7;background:#514957;box-shadow:0 0 4px #ff89df77}
+@container (max-width:365px){.cell-id{display:none}}
 .tile .flag{position:absolute;top:0;right:0;background:#fff3bc;color:#8d651b;line-height:1;padding:.4cqw;border-bottom-left-radius:5px;font-size:2.6cqw}
 .tile.filled{color:var(--txt);background:linear-gradient(145deg,#fff 5%,var(--wash) 95%);border:1px solid var(--tone)}
 .tile.filled.special{box-shadow:inset 0 0 0 2px #ffdc78;border-color:#ffe5a1}
@@ -48,7 +75,7 @@ input[type=number]{appearance:textfield}input::-webkit-inner-spin-button{appeara
 .tile .title{font-size:2.58cqw;line-height:1.3;white-space:nowrap;letter-spacing:-.08cqw;font-weight:700}
 .tile .score{font:750 2.8cqw/1.24 'Segoe UI',sans-serif;background:var(--tone);color:#fff;width:100%;margin-top:auto}
 .tile .score:before{content:'★ ';font-size:2.4cqw}.tile .symbol{margin-top:auto}
-.tile.role{background:linear-gradient(138deg,var(--hi),var(--lo));border:1px solid #ffffff60;color:white;isolation:isolate;justify-content:flex-end}
+.tile.role{background:linear-gradient(138deg,var(--hi),var(--lo));border:2px solid #a5fa96;color:white;isolation:isolate;justify-content:flex-end}
 .tile.role:before{content:'';position:absolute;inset:0;background:linear-gradient(125deg,transparent 48%,#ffffff15 48% 68%,transparent 68%),repeating-linear-gradient(45deg,#ffffff13 0 1px,transparent 1px 10px);z-index:-1}
 .role .art{position:absolute;width:85%;top:5%;height:79%;filter:drop-shadow(0px 4px 6px #20114640)}
 .role .idx{position:absolute;top:3%;left:6%;font:800 italic 4cqw 'Segoe UI';color:#ffffffbf}
@@ -80,10 +107,10 @@ dialog{color:var(--ink);border:0;border-radius:18px;width:min(540px,92%);max-hei
 #toast:not(:empty){padding:12px 22px}
 @media(min-width:1450px){.board{max-width:500px;margin:auto}.boardpane{padding-inline:7%}}
 @media(max-width:1110px){.layout{gap:10px;grid-template-columns:245px minmax(375px,1fr) 292px}.body{padding:12px}.boardpane{padding-inline:4%}.cardrow{gap:5px}.catalog{padding:3px 8px}}
-@media(max-width:980px){.layout{grid-template-columns:1fr 1fr}.center{grid-column:1/-1;grid-row:1;width:min(100%,550px);margin:auto}.top{height:auto;padding:12px 0}.brand{font-size:16px}.headline{padding:12px 0}.wrap{width:94%}.catalog{height:460px}}
-@media(max-width:640px){.layout{display:flex;flex-direction:column}.layout>section{width:100%}.center{order:-1}.top{flex-wrap:wrap;gap:9px}.headline small,.headline button,footer span{display:none}.headline h1{font-size:19px}.board{gap:3px}.tile{border-radius:6px}.boardtools button{font-size:11px;padding:6px}.legend{font-size:11px}.tools button{padding:5px 8px}.boardpane{padding:12px}.boardtools{flex-wrap:wrap}#total{font-size:25px}.boardtools .seg button{padding:5px 7px}}
-@media(max-width:640px){.headline button{display:inline-block;font-size:11px}.headline #state{font-size:10px;padding:3px 5px}.headline .tools{gap:3px}.boardtools .seg button{padding:6px}}
-@media(min-width:981px) and (max-height:830px){.top{height:54px}.headline{padding:10px 0}.headline small{display:none}.headline h1{font-size:20px}.body{padding:12px 14px}h2{padding:12px 15px}#feature{margin:9px 0;padding:8px 12px}#attr{margin-bottom:9px}.players{margin:8px 0;gap:5px}.players input{padding:6px 2px}.primary{margin-top:10px;height:41px}hr{margin:10px 0}.board{max-width:460px;margin:auto}.boardpane{padding-top:11px;padding-bottom:10px}.boardtools{margin-top:8px}.catalog{height:51vh}}
+@media(max-width:980px){.layout{grid-template-columns:1fr 1fr}.center{grid-column:1/-1;grid-row:1;width:min(100%,550px);margin:auto}.top{height:auto;padding:12px 0}.brand{font-size:16px}.wrap{width:94%}.catalog{height:460px}}
+@media(max-width:640px){.layout{display:flex;flex-direction:column}.layout>section{width:100%}.center{order:-1}.top{flex-wrap:wrap;gap:9px}footer span{display:none}.boardtools button{font-size:11px;padding:6px}.legend{font-size:11px}.tools button{padding:5px 8px}.boardpane{padding:12px}.boardtools{flex-wrap:wrap}#total{font-size:25px}.boardtools .seg button{padding:5px 7px}}
+@media(max-width:640px){.boardtools .seg button{padding:6px}}
+@media(min-width:981px) and (max-height:830px){.top{height:54px}.body{padding:12px 14px}h2{padding:12px 15px}#feature{margin:9px 0;padding:8px 12px}#attr{margin-bottom:9px}.players{margin:8px 0;gap:5px}.players input{padding:6px 2px}.primary{margin-top:10px;height:41px}hr{margin:10px 0}.board{max-width:460px;margin:auto}.boardpane{padding-top:11px;padding-bottom:10px}.boardtools{margin-top:8px}.catalog{height:51vh}}
 
 .stock{margin:7px 0;background:#fff;border:1px solid var(--edge);border-radius:11px;padding:0 8px 1px}
 .stock.picked{background:#faf9ff;border-color:#d6cdfa;padding-bottom:6px}
@@ -113,8 +140,6 @@ dialog{color:var(--ink);border:0;border-radius:18px;width:min(540px,92%);max-hei
 .attrnote{color:#64677e;font-size:12px;margin:6px 0;line-height:1.65}
 .attrnote button{font-size:12px;padding:2px 6px;color:var(--v)}
 @media(max-width:480px){.attrtable,.attrtable th{font-size:11px}dialog{padding:18px}}
-.tile.shut.unlockable{border-color:#68d8b1;color:#9cf5d8;background:#224744;font-size:5cqw}
-.tile.shut.unlockable:hover:not(:disabled){background:#266455;border-color:#a4fee1}
 .board:not(.moving) .tile.shut:not(.unlockable){cursor:not-allowed}
 .tile.origin:not(.filled){border:1px solid #ada4ef}
 #route{background:#fff;border:1px solid var(--edge);border-radius:10px;margin-top:6px;padding:10px 13px}
@@ -136,14 +161,6 @@ dialog{color:var(--ink);border:0;border-radius:18px;width:min(540px,92%);max-hei
 .power{margin-top:8px;border-top:1px solid #ffffff38;padding-top:7px}.power b{font-size:22px;color:#ffdf83}
 .pnote{color:#c4c5dc;font-size:11px}
 @media(max-height:520px){#roleTip{font-size:12px;padding:6px 12px}#roleTip h4{padding-top:2px;margin:2px 0}.p-line{line-height:1.25}}
-.tile .special-mark{position:absolute;inset:10% 8% 6%;width:84%;height:84%;pointer-events:none;color:#9b80e5}
-.tile.special.shut{background:#302940;border-color:#715a92;color:#ebe2ff}
-.tile.special.shut .special-mark{color:#80669e}
-.tile.special.shut.unlockable{background:#214441;border-color:#68d8b1;color:#defff5}
-.tile.special.shut.unlockable .special-mark{color:#489980}
-.tile.special .cell-status{position:relative;display:grid;place-items:center;transform:translateY(1.6cqw);font-size:4cqw;font-weight:800;line-height:1;color:#fff;filter:drop-shadow(0 1px 2px #151330)}
-.cell-status svg{width:min(19px,3.7cqw);height:auto}
-.tile.special:hover .special-mark{filter:brightness(1.2)}
 .boardtools{flex-wrap:wrap}
 .boardtools .seg button{white-space:nowrap;flex:auto}
 .tile .pinned{position:absolute;top:3%;left:3%;background:#482699;color:white;display:grid;place-items:center;width:3.3cqw;height:3.3cqw;border-radius:30%;box-shadow:0 1px 3px #32205650}
@@ -183,9 +200,8 @@ dialog{color:var(--ink);border:0;border-radius:18px;width:min(540px,92%);max-hei
 .tile.role .pinned{left:4%;top:auto;bottom:4%;background:#ffdf81;color:#482679}
 </style></head>
 <body>
-<header><div class="wrap top"><div class="brand"><svg width="37" height="37" viewBox="0 0 40 40"><path fill="#6538eb" d="M1 11 20 0l19 11-19 11zM1 16l16 9v14L1 30zM39 16l-16 9v14l16-9z"/><path fill="white" d="m12 11 8-5 8 5-8 5z"/></svg><div>虚环 <span>/</span> 芯盒排布助手</div></div><div class="tools"><button onclick="help()">ⓘ 规则说明</button></div></div></header>
+<header><div class="wrap top"><h1 class="brand"><svg width="37" height="37" viewBox="0 0 40 40"><path fill="#6538eb" d="M1 11 20 0l19 11-19 11zM1 16l16 9v14L1 30zM39 16l-16 9v14l16-9z"/><path fill="white" d="m12 11 8-5 8 5-8 5z"/></svg><div>虚环 <span>/</span> 芯盒排布助手</div></h1><div class="tools"><button onclick="help()">ⓘ 规则说明</button></div></div></header>
 <main class="wrap">
-<div class="headline"><div><small>VIRTUAL CIRCLE　/　CORE BOX</small><h1>芯盒工作台</h1></div><div class="tools"><span id="state"></span><button onclick="resetDemo()">↻ 示例阵容</button></div></div>
 <div class="layout">
 <section class="left pane">
 <h2><i>01</i>阵容设置</h2>
@@ -207,7 +223,7 @@ dialog{color:var(--ink);border:0;border-radius:18px;width:min(540px,92%);max-hei
 <section class="center">
 <div class="boardpane"><div class="boardhead"><div><span id="bname"></span><small id="unlocks"></small></div><div id="total"></div></div>
 <div class="board moving" id="board"></div>
-<div class="legend"><span><b>△</b> 特性格</span><span>▧ 已锁定</span><span>★ 结算星数</span><span id="used"></span></div></div>
+<div class="legend"><span><b>△</b> 特性格</span><span class="key-next">可解锁</span><span class="key-open">已解锁</span><span id="used"></span></div></div>
 <div class="boardtools"><div class="seg"><button id="move" onclick="mode('move')">移动</button><button id="pin" onclick="mode('pin')" title="点选角色或心得卡，固定或解除固定">固定位置</button></div><button onclick="setOpen(false)" title="恢复芯盒初始格，保留阵容和候选卡">重置</button><button onclick="setOpen(true)">全解锁</button><button onclick="undo()" id="undo">撤销</button></div>
 <div class="hint" id="hint"></div><div id="planRoute" hidden></div><details id="route" hidden><summary></summary><div id="steps"></div></details>
 <div class="pane calc"><div id="summary"></div><div id="inspect"></div><details id="details"><summary>查看全部得分明细</summary><div id="breakdown"></div></details></div>
@@ -696,20 +712,14 @@ const esc=t=>String(t).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll
 const xy=i=>'ABCDEF'[i%6]+(1+Math.floor(i/6));
 const rules={'三角进攻':'芯盒逻辑每满 240，闪避、会心卡 +1★，逻辑最多为每张卡加 5★。上阵 3 人时，同时相邻至少 2 名角色的卡再 +10★，援助增伤 +20%。','区域骑士':'全队感知每满 300，格挡、破招卡 +1★。每张最多 +5★。恰好 2 人时，特性格上的卡再 +4★。角色占用特性格时驻场增伤 +20%。','村好剑':'相邻角色最高意志每满 200，该卡 +1★。至少 2 人时，2 号位首次登场后全队驻场增伤 +15%。总星数达到 50 时，1 号位克制对手后，对应属性在对抗结束后 +25%。','聚光灯':'只上阵 1 人。角色意志每满 200，相邻卡 +1★。每星共加 2 攻击、30 抗压和 0.1% 驻场增伤。','合锋破阵':'队伍感知每满 300，会心、破招卡各 +1★，感知最多加 5★。上阵 3 人时，邻接角落角色的卡额外 +5★。总星数达到 100 后，每星额外加 3 抗压和 0.1% 驻场增伤。'};
 rules['聚光灯++']=rules['聚光灯'];
-function demo(){
- const pos=[14,24,4],grid=cells.map(()=>0),open=cells.map(i=>![0,1,6,7,12,23,28,29,33,34,35].includes(i));
- const pick={92101:5,92102:3,92201:5,92303:5,92401:4,92402:4,93101:6,93102:6,93205:5,93301:4,93403:6,94301:7,94402:5};
- [2,3,8,9,18,13,16,17,19,22,26,27,32].forEach((j,k)=>grid[j]=[92402,92401,92303,94301,93301,92101,93403,92201,93101,94402,93205,93102,92102][k]);
- return {board:13001,n:3,roles:[['星瞳',500,420,350],['七海',400,360,500],['扇宝',320,450,300]],pick,grid,pos,open,pins:[],rolePins:{},fixed:false,limit:0,deep:'3',label:'示例 · 可编辑'}
-}
 function startBoard(state,id){
  state.expand=0;state.planned=[];state.board=Number(id);state.open=boards[id].open.slice();state.steps=[];
  state.pins=[];state.rolePins={};state.fixed=false;state.grid.fill(0);
  syncTeam(state,state.roles.slice(0,boards[id].max).map(r=>r[0]));
- state.pos=roleSets(state,false)[0]||[];state.label='初始布局';
+ state.pos=roleSets(state,false)[0]||[];
  return state
 }
-let s=startBoard({...demo(),pick:{},roles:[],members:{},n:0},13001),cardFilter=0,action='move',selected=-1,worker=null,historyStack=[],stats,toastTimer,pending=0;
+let s=startBoard({grid:cells.map(()=>0),limit:0,deep:'3',pick:{},roles:[],members:{},n:0},13001),cardFilter=0,action='move',selected=-1,worker=null,historyStack=[],stats,toastTimer,pending=0;
 const key='virtualring.box.v1';
 function check(x){
  const num=(n,max)=>Number.isInteger(n)&&n>=0&&n<=max;
@@ -720,6 +730,7 @@ function check(x){
  return x
 }
 try{let saved=JSON.parse(localStorage.getItem(key));if(saved){
+ delete saved.label;
  if(saved.board===13003)saved.board=13009;
  if(!Number.isSafeInteger(saved.teamSense)||saved.teamSense<0)saved.teamSense=null;
  saved.pins=cells.filter(i=>saved.grid[i]&&Array.isArray(saved.pins)&&saved.pins.includes(i));
@@ -734,16 +745,15 @@ try{let saved=JSON.parse(localStorage.getItem(key));if(saved){
  const route=unlockRoute(s.board,s.open,s.steps);
  s.steps=route.steps;
  if(!route.legal){
-  s.open=route.open;repair();s.label='已校正锁格';
+  s.open=route.open;repair();
   setTimeout(()=>toast('已补回初始格并关闭孤立格，持有的卡片已保留'),0)
  }
 }}catch{}
 function persist(){try{localStorage.setItem(key,JSON.stringify(s))}catch{}}
 function toast(t){clearTimeout(toastTimer);$('toast').textContent=t;toastTimer=setTimeout(()=>$('toast').textContent='',3200)}
-function stop(){if(worker){worker.terminate();worker=null;s.label='已停止 · 当前最佳';$('state').textContent=s.label;persist();$('go').textContent='✦　自动排布';$('progress').textContent='已停止，保留当前最好摆法'}}
-function before(){pending=0;stop();historyStack.push(JSON.stringify(s));if(historyStack.length>35)historyStack.shift();s.label='手动配置';selected=-1;$('progress').textContent='优先总星数，其次特性格与相邻关系'}
+function stop(){if(worker){worker.terminate();worker=null;persist();$('go').textContent='✦　自动排布';$('progress').textContent='已停止，保留当前最好摆法'}}
+function before(){pending=0;stop();historyStack.push(JSON.stringify(s));if(historyStack.length>35)historyStack.shift();selected=-1;$('progress').textContent='优先总星数，其次特性格与相邻关系'}
 function undo(){pending=0;if(!historyStack.length)return;stop();s=JSON.parse(historyStack.pop());selected=-1;$('progress').textContent='已撤销';render()}
-function resetDemo(){before();s=importTeam(demo());s.steps=unlockRoute(s.board,s.open).steps;action='move';cardFilter=0;$('only').checked=false;$('quality').value='0';$('search').value='';render()}
 function repair(){
  s.pins=s.pins.filter(i=>s.open[i]&&s.pick[s.grid[i]]);
  if(!valid(s)){
@@ -876,7 +886,7 @@ function draw(){
  $('board').classList.toggle('moving',action==='move');
  stats=makeScorer(s)(s.grid,s.pos,true);
  const b=boards[s.board],used=s.pos.flatMap(sq),open=s.open.filter(Boolean).length;
- $('state').textContent=s.label;$('undo').disabled=!historyStack.length;
+ $('undo').disabled=!historyStack.length;
  $('teamSense').placeholder=s.teamSense==null?'估算 '+stats.sense:'全队总和';
  $('attr').innerHTML='<span>芯盒逻辑 <b>'+stats.logic+'</b></span><span>队伍感知'+(s.teamSense==null?'（按上阵估算）':'')+' <b>'+stats.sense+'</b></span>';
  $('bname').textContent=b.name;$('unlocks').textContent=(s.board>=14000?'PVP':'PVE')+'　·　已解锁 '+open+' / 36';
@@ -895,7 +905,7 @@ function draw(){
   const isRole=role>=0;
   const cls=isRole?'role':shut?'shut':c?'filled':'empty';
   let style='grid-area:'+((i/6|0)+1)+'/'+(i%6+1)+'/span '+(isRole?2:1)+'/span '+(isRole?2:1)+';';
-  let inner=shut?lockSvg:sp?'◇':'＋',title=xy(i)+' '+(sp?'特性格 ':'');
+  let inner=shut?lockSvg:'',title=xy(i)+' '+(sp?'特性格 ':'');
   if(isRole){
    style+='--hi:'+['#986afe','#41badb','#ef75ad'][role]+';--lo:'+['#5734b9','#235db4','#a73777'][role];
    title='';inner='<span class="idx">0'+(role+1)+'</span><svg class="art" viewBox="0 0 100 100">'+art[role]+'</svg><span class="powerBadge">战力 '+(playerDetails(role).power??'—')+'</span><strong>'+esc(s.roles[role][0])+'</strong>'
@@ -906,11 +916,13 @@ function draw(){
   }else title+=shut?'未解锁':'空格';
   let reach='';
   if(shut&&canUnlock(s.open,i)){
-   reach=' unlockable';inner='＋';title=xy(i)+' 点击解锁'+(sp?' · 特性格':'')
+   reach=' unlockable';inner='可解锁';title=xy(i)+' 点击解锁'+(sp?' · 特性格':'')
   }else if(shut)title=xy(i)+(sp?' 特性格':'')+' 需要先解锁上下左右任一格';
   if(s.pins.includes(i)||(isRole&&pinnedRole(s,role)===i)){inner+='<span class="pinned">'+lockSvg+'</span>';title='已固定 · '+title}
-  if(sp&&!isRole&&!c)inner=specialMark+'<span class="cell-status">'+inner+'</span>';
-  return '<button class="tile '+cls+reach+(sp?' special':'')+(selected===i?' sel':'')+'" style="'+style+'" title="'+title+'" data-i="'+i+'" draggable="false" onclick="clickCell('+i+')">'+inner+'</button>'
+  if(!isRole&&!c)inner=(sp?specialMark:'')+
+    (shut?'<svg class="guides" viewBox="0 0 100 100" aria-hidden="true"><path d="M17 17 35 35M65 35 83 17M17 83 35 65M65 65 83 83" stroke="currentColor" stroke-width="1.7" stroke-dasharray="2 2"/></svg>':'')+
+    '<span class="cell-id" aria-hidden="true">'+xy(i)+'</span>'+'<span class="cell-status">'+inner+'</span>';
+  return '<button '+(!c&&!isRole?'aria-label="'+title+'" ':'')+'class="tile '+cls+reach+(sp?' special':'')+(selected===i?' sel':'')+'" style="'+style+'" title="'+title+'" data-i="'+i+'" draggable="false" onclick="clickCell('+i+')">'+inner+'</button>'
  }).join('');
  $('expand').value=s.expand||'';expansionHint();
  $('planRoute').hidden=!s.planned?.length;
@@ -924,7 +936,7 @@ function draw(){
  $('route').hidden=!s.steps.length;
  $('route').querySelector('summary').textContent='开格顺序 · '+s.steps.length+' 步';
  $('steps').textContent='初始格：'+cells.filter(i=>b.open[i]).map(xy).join('、')+(s.steps.length?'。随后：'+s.steps.map(xy).join(' → '):'');
- $('hint').textContent=action==='pin'?'点击角色或心得卡固定位置，再点一次解除':!valid(s)?'角色需要 2×2 空间，请点绿色 ＋ 或填写可解锁格数后自动排布。':pending?'待上阵：'+copyLabel(pending)+'，点击空格或替换在场卡片。':selected>=0?'点击目标格移动或交换，再点原格取消。也可按住直接拖动。':'点绿色 ＋ 开格 · 拖动角色或心得卡换位 · 点错可撤销';
+ $('hint').textContent=action==='pin'?'点击角色或心得卡固定位置，再点一次解除':!valid(s)?'角色需要 2×2 空间，请点粉框「可解锁」或填写可解锁格数后自动排布。':pending?'待上阵：'+copyLabel(pending)+'，点击空格或替换在场卡片。':selected>=0?'点击目标格移动或交换，再点原格取消。也可按住直接拖动。':'点粉框「可解锁」开格 · 拖动角色或心得卡换位 · 点错可撤销';
  $('summary').innerHTML=Object.entries({'基础星':stats.base,'卡片联动':stats.cardSum,'芯盒与人数':stats.extra+3*s.pos.length,'封顶扣除':stats.overflow,'特性格卡':stats.feat,'同接加成':stats.audience}).map(([k,v])=>'<div>'+k+'<b>'+v+'</b></div>').join('');
  const row=stats.rows.find(r=>r.i===selected);
  $('inspect').innerHTML=row?'<b>'+copyLabel(row.id)+' · '+xy(row.i)+'　★ '+row.score+'</b> <button onclick="togglePin('+row.i+')">'+(s.pins.includes(row.i)?'解除固定':'固定位置')+'</button> '+(s.pins.includes(row.i)?'':'<button onclick="removeAt('+row.i+')">撤下</button>')+'<br>'+cards[baseId(row.id)].desc+'<br>基础 '+row.star+'　'+row.trace.map(([j,v])=>(j===row.i?'自身':copyLabel(s.grid[j]))+' +'+v).join('　')+'　芯盒 +'+row.bonus+(row.raw>row.score?'　封顶扣除 '+(row.raw-row.score):'')+adjacentStats(row):action==='pin'?'角色固定后占用的四格都会保留。'+(pinCount?' <button onclick="before();s.pins=[];s.rolePins={};repair();render()">全部解除</button>':''):'';
@@ -1186,7 +1198,7 @@ function info(id){
 }
 function help(){modal(`<h3>排布规则</h3>
 <h4>如何使用</h4>点击角色上阵或下阵，填写面板数值。用 + 选卡，再次点 + 可增加同名卡，各张可单独选 1–9 星。拖动棋子可换位，拖动卡库中带 ⠿ 的副本可上阵或替换，× 删除该张。
-<h4>开格顺序</h4>在棋盘直接点绿色 ＋ 可解锁相邻格，斜角不算。点错使用「撤销」。「重置」回到芯盒初始格，保留角色和卡库。「全解锁」按相邻规则打开全部格子。开格顺序随布局保存。
+<h4>开格顺序</h4>在棋盘直接点粉框「可解锁」打开相邻格，斜角不算。点错使用「撤销」。「重置」回到芯盒初始格，保留角色和卡库。「全解锁」按相邻规则打开全部格子。开格顺序随布局保存。
 <h4>开格规划</h4>填写游戏中剩余的可解锁格数。自动排布会保留所有已开格，并按顺序打开新格。规划完成后次数归零，撤销可回到规划前。<h4>搜索目标</h4>每位角色占 2×2，每张卡占 1 格，同名卡可重复，每张有独立星数，同名摆放效果按各自满足的条件累加。规划新格时允许少放卡以保留空位收益。只排已开格时按容量、上限和库存尽量放满。先最大化总星数，再优先让有特性的卡覆盖更多特性格，再比较卡与角色的相邻对数，仍相同则优先让区域骑士中可获得驻场加成的角色覆盖特性格。特性格计数仅代表覆盖，不保证已激活。未估算战斗胜率。
 <h4>如何加星</h4>普通相邻按上下左右，周围 8 格含对角，同一角色只算一次。每名角色另加 3 星。基础星、卡片效果和芯盒加成相加后，绿 / 蓝 / 紫 / 橙卡分别封顶 15 / 20 / 25 / 30 星。芯盒逻辑取上阵角色逻辑之和。队伍感知总和包含场下角色，留空时仅按上阵角色估算。相邻角色感知按个人填写值计算。前 50 星每星同接 +30，之后每星 +60。空特性格始终显示三角底纹，放入心得卡后以 ◆ 标记，没有通用倍率。三角进攻每满 240 逻辑，闪避、会心卡各加 1 星，最多加 5 星。上阵 3 人时，同时相邻至少 2 名角色的心得卡额外加 10 星。头像仅标记位置。<h4>角色属性与综合战力</h4>悬停棋盘中的角色查看面板，触屏可在移动模式轻点。请在左侧填写未加成面板。加成来自芯盒和直接相邻的心得卡，攻击与抗压先叠加固定值，再乘百分比。综合战力为估算，未计入风格、突破、被动、对手和局内临时效果。未知角色需填写基础值。
 <h4>结果可信度</h4>小规模自动穷举（最多约 35 万种），大规模使用多次随机重启、局部交换和模拟退火。只有完成穷举才会标明模型内最优。强制穷举可能非常久，可随时停止。未用游戏实测逐项校准，未纳入角色专属技能、战斗加成或局内临时修正。
@@ -1201,7 +1213,7 @@ function run(){
  if(!extra&&!valid(s))return toast('没有足够的 2×2 区域，请填写可解锁格数');
  const previous=s.steps.slice(),origin=s.open.slice();
  if(!$('hiddenPicks').hidden)showPicks();
- const initial=stats.total;before();action='move';s.label='搜索中';draw();
+ const initial=stats.total;before();action='move';draw();
  const source=['data','engine','worker'].map(k=>$(k).textContent).join('\n');
  const url=URL.createObjectURL(new Blob([source],{type:'text/javascript'}));
  const w=worker=new Worker(url);URL.revokeObjectURL(url);
@@ -1209,9 +1221,9 @@ function run(){
  w.onmessage=e=>{
   if(w!==worker)return;
   const d=e.data;
-  if(d.error){stop();s.label='配置待调整';toast(d.error);draw();return}
+  if(d.error){stop();toast(d.error);draw();return}
   if(!matchesInventory(s,d.g)){
-   stop();s.label='排布未应用';toast('排布与已选卡片不一致，已保留原布局');draw();return
+   stop();toast('排布与已选卡片不一致，已保留原布局');draw();return
   }
   if(extra){
    const route=unlockRoute(s.board,d.open,previous);
@@ -1223,12 +1235,11 @@ function run(){
   }
   const changed=!!extra||s.grid.join()!=d.g.join()||s.pos.join()!=d.pos.join();
   s.grid=d.g;s.pos=d.pos;
-  if(d.done){stop();s.label=d.exact?'已穷举 · 模型最优':'限时搜索 · 当前最佳'}
-  else s.label=d.exact?'穷举中':'搜索中';
+  if(d.done)stop();
   if(changed||d.done){draw();library();}
-  $('progress').textContent='已评分 '+d.n.toLocaleString()+' 次 · '+d.elapsed.toFixed(1)+' 秒'+(d.done?' · 较原阵容 '+(stats.total>=initial?'+':'')+(stats.total-initial)+' 星':'')+(d.exact&&d.capacity&&!d.done?' · 约 '+Math.min(99,Math.floor(d.n/d.capacity*100))+'%':'')
+  $('progress').textContent=(d.done?(d.exact?'已穷举 · 模型最优':'限时搜索 · 当前最佳'):(d.exact?'穷举中':'搜索中'))+' · 已评分 '+d.n.toLocaleString()+' 次 · '+d.elapsed.toFixed(1)+' 秒'+(d.done?' · 较原阵容 '+(stats.total>=initial?'+':'')+(stats.total-initial)+' 星':'')+(d.exact&&d.capacity&&!d.done?' · 约 '+Math.min(99,Math.floor(d.n/d.capacity*100))+'%':'')
  };
- w.onerror=e=>{stop();s.label='计算中断';draw();toast('计算异常，请检查浏览器是否允许本地 Worker')};
+ w.onerror=e=>{stop();draw();toast('计算异常，请检查浏览器是否允许本地 Worker')};
  w.postMessage(s)
 }
 document.addEventListener('keydown',e=>{if(e.key==='Escape'){cancelGesture();pending=0;selected=-1;draw()}});

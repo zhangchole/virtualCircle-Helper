@@ -12,20 +12,14 @@ const esc=t=>String(t).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll
 const xy=i=>'ABCDEF'[i%6]+(1+Math.floor(i/6));
 const rules={'三角进攻':'芯盒逻辑每满 240，闪避、会心卡 +1★，逻辑最多为每张卡加 5★。上阵 3 人时，同时相邻至少 2 名角色的卡再 +10★，援助增伤 +20%。','区域骑士':'全队感知每满 300，格挡、破招卡 +1★。每张最多 +5★。恰好 2 人时，特性格上的卡再 +4★。角色占用特性格时驻场增伤 +20%。','村好剑':'相邻角色最高意志每满 200，该卡 +1★。至少 2 人时，2 号位首次登场后全队驻场增伤 +15%。总星数达到 50 时，1 号位克制对手后，对应属性在对抗结束后 +25%。','聚光灯':'只上阵 1 人。角色意志每满 200，相邻卡 +1★。每星共加 2 攻击、30 抗压和 0.1% 驻场增伤。','合锋破阵':'队伍感知每满 300，会心、破招卡各 +1★，感知最多加 5★。上阵 3 人时，邻接角落角色的卡额外 +5★。总星数达到 100 后，每星额外加 3 抗压和 0.1% 驻场增伤。'};
 rules['聚光灯++']=rules['聚光灯'];
-function demo(){
- const pos=[14,24,4],grid=cells.map(()=>0),open=cells.map(i=>![0,1,6,7,12,23,28,29,33,34,35].includes(i));
- const pick={92101:5,92102:3,92201:5,92303:5,92401:4,92402:4,93101:6,93102:6,93205:5,93301:4,93403:6,94301:7,94402:5};
- [2,3,8,9,18,13,16,17,19,22,26,27,32].forEach((j,k)=>grid[j]=[92402,92401,92303,94301,93301,92101,93403,92201,93101,94402,93205,93102,92102][k]);
- return {board:13001,n:3,roles:[['星瞳',500,420,350],['七海',400,360,500],['扇宝',320,450,300]],pick,grid,pos,open,pins:[],rolePins:{},fixed:false,limit:0,deep:'3',label:'示例 · 可编辑'}
-}
 function startBoard(state,id){
  state.expand=0;state.planned=[];state.board=Number(id);state.open=boards[id].open.slice();state.steps=[];
  state.pins=[];state.rolePins={};state.fixed=false;state.grid.fill(0);
  syncTeam(state,state.roles.slice(0,boards[id].max).map(r=>r[0]));
- state.pos=roleSets(state,false)[0]||[];state.label='初始布局';
+ state.pos=roleSets(state,false)[0]||[];
  return state
 }
-let s=startBoard({...demo(),pick:{},roles:[],members:{},n:0},13001),cardFilter=0,action='move',selected=-1,worker=null,historyStack=[],stats,toastTimer,pending=0;
+let s=startBoard({grid:cells.map(()=>0),limit:0,deep:'3',pick:{},roles:[],members:{},n:0},13001),cardFilter=0,action='move',selected=-1,worker=null,historyStack=[],stats,toastTimer,pending=0;
 const key='virtualring.box.v1';
 function check(x){
  const num=(n,max)=>Number.isInteger(n)&&n>=0&&n<=max;
@@ -36,6 +30,7 @@ function check(x){
  return x
 }
 try{let saved=JSON.parse(localStorage.getItem(key));if(saved){
+ delete saved.label;
  if(saved.board===13003)saved.board=13009;
  if(!Number.isSafeInteger(saved.teamSense)||saved.teamSense<0)saved.teamSense=null;
  saved.pins=cells.filter(i=>saved.grid[i]&&Array.isArray(saved.pins)&&saved.pins.includes(i));
@@ -50,16 +45,15 @@ try{let saved=JSON.parse(localStorage.getItem(key));if(saved){
  const route=unlockRoute(s.board,s.open,s.steps);
  s.steps=route.steps;
  if(!route.legal){
-  s.open=route.open;repair();s.label='已校正锁格';
+  s.open=route.open;repair();
   setTimeout(()=>toast('已补回初始格并关闭孤立格，持有的卡片已保留'),0)
  }
 }}catch{}
 function persist(){try{localStorage.setItem(key,JSON.stringify(s))}catch{}}
 function toast(t){clearTimeout(toastTimer);$('toast').textContent=t;toastTimer=setTimeout(()=>$('toast').textContent='',3200)}
-function stop(){if(worker){worker.terminate();worker=null;s.label='已停止 · 当前最佳';$('state').textContent=s.label;persist();$('go').textContent='✦　自动排布';$('progress').textContent='已停止，保留当前最好摆法'}}
-function before(){pending=0;stop();historyStack.push(JSON.stringify(s));if(historyStack.length>35)historyStack.shift();s.label='手动配置';selected=-1;$('progress').textContent='优先总星数，其次特性格与相邻关系'}
+function stop(){if(worker){worker.terminate();worker=null;persist();$('go').textContent='✦　自动排布';$('progress').textContent='已停止，保留当前最好摆法'}}
+function before(){pending=0;stop();historyStack.push(JSON.stringify(s));if(historyStack.length>35)historyStack.shift();selected=-1;$('progress').textContent='优先总星数，其次特性格与相邻关系'}
 function undo(){pending=0;if(!historyStack.length)return;stop();s=JSON.parse(historyStack.pop());selected=-1;$('progress').textContent='已撤销';render()}
-function resetDemo(){before();s=importTeam(demo());s.steps=unlockRoute(s.board,s.open).steps;action='move';cardFilter=0;$('only').checked=false;$('quality').value='0';$('search').value='';render()}
 function repair(){
  s.pins=s.pins.filter(i=>s.open[i]&&s.pick[s.grid[i]]);
  if(!valid(s)){
@@ -192,7 +186,7 @@ function draw(){
  $('board').classList.toggle('moving',action==='move');
  stats=makeScorer(s)(s.grid,s.pos,true);
  const b=boards[s.board],used=s.pos.flatMap(sq),open=s.open.filter(Boolean).length;
- $('state').textContent=s.label;$('undo').disabled=!historyStack.length;
+ $('undo').disabled=!historyStack.length;
  $('teamSense').placeholder=s.teamSense==null?'估算 '+stats.sense:'全队总和';
  $('attr').innerHTML='<span>芯盒逻辑 <b>'+stats.logic+'</b></span><span>队伍感知'+(s.teamSense==null?'（按上阵估算）':'')+' <b>'+stats.sense+'</b></span>';
  $('bname').textContent=b.name;$('unlocks').textContent=(s.board>=14000?'PVP':'PVE')+'　·　已解锁 '+open+' / 36';
@@ -211,7 +205,7 @@ function draw(){
   const isRole=role>=0;
   const cls=isRole?'role':shut?'shut':c?'filled':'empty';
   let style='grid-area:'+((i/6|0)+1)+'/'+(i%6+1)+'/span '+(isRole?2:1)+'/span '+(isRole?2:1)+';';
-  let inner=shut?lockSvg:sp?'◇':'＋',title=xy(i)+' '+(sp?'特性格 ':'');
+  let inner=shut?lockSvg:'',title=xy(i)+' '+(sp?'特性格 ':'');
   if(isRole){
    style+='--hi:'+['#986afe','#41badb','#ef75ad'][role]+';--lo:'+['#5734b9','#235db4','#a73777'][role];
    title='';inner='<span class="idx">0'+(role+1)+'</span><svg class="art" viewBox="0 0 100 100">'+art[role]+'</svg><span class="powerBadge">战力 '+(playerDetails(role).power??'—')+'</span><strong>'+esc(s.roles[role][0])+'</strong>'
@@ -222,11 +216,13 @@ function draw(){
   }else title+=shut?'未解锁':'空格';
   let reach='';
   if(shut&&canUnlock(s.open,i)){
-   reach=' unlockable';inner='＋';title=xy(i)+' 点击解锁'+(sp?' · 特性格':'')
+   reach=' unlockable';inner='可解锁';title=xy(i)+' 点击解锁'+(sp?' · 特性格':'')
   }else if(shut)title=xy(i)+(sp?' 特性格':'')+' 需要先解锁上下左右任一格';
   if(s.pins.includes(i)||(isRole&&pinnedRole(s,role)===i)){inner+='<span class="pinned">'+lockSvg+'</span>';title='已固定 · '+title}
-  if(sp&&!isRole&&!c)inner=specialMark+'<span class="cell-status">'+inner+'</span>';
-  return '<button class="tile '+cls+reach+(sp?' special':'')+(selected===i?' sel':'')+'" style="'+style+'" title="'+title+'" data-i="'+i+'" draggable="false" onclick="clickCell('+i+')">'+inner+'</button>'
+  if(!isRole&&!c)inner=(sp?specialMark:'')+
+    (shut?'<svg class="guides" viewBox="0 0 100 100" aria-hidden="true"><path d="M17 17 35 35M65 35 83 17M17 83 35 65M65 65 83 83" stroke="currentColor" stroke-width="1.7" stroke-dasharray="2 2"/></svg>':'')+
+    '<span class="cell-id" aria-hidden="true">'+xy(i)+'</span>'+'<span class="cell-status">'+inner+'</span>';
+  return '<button '+(!c&&!isRole?'aria-label="'+title+'" ':'')+'class="tile '+cls+reach+(sp?' special':'')+(selected===i?' sel':'')+'" style="'+style+'" title="'+title+'" data-i="'+i+'" draggable="false" onclick="clickCell('+i+')">'+inner+'</button>'
  }).join('');
  $('expand').value=s.expand||'';expansionHint();
  $('planRoute').hidden=!s.planned?.length;
@@ -240,7 +236,7 @@ function draw(){
  $('route').hidden=!s.steps.length;
  $('route').querySelector('summary').textContent='开格顺序 · '+s.steps.length+' 步';
  $('steps').textContent='初始格：'+cells.filter(i=>b.open[i]).map(xy).join('、')+(s.steps.length?'。随后：'+s.steps.map(xy).join(' → '):'');
- $('hint').textContent=action==='pin'?'点击角色或心得卡固定位置，再点一次解除':!valid(s)?'角色需要 2×2 空间，请点绿色 ＋ 或填写可解锁格数后自动排布。':pending?'待上阵：'+copyLabel(pending)+'，点击空格或替换在场卡片。':selected>=0?'点击目标格移动或交换，再点原格取消。也可按住直接拖动。':'点绿色 ＋ 开格 · 拖动角色或心得卡换位 · 点错可撤销';
+ $('hint').textContent=action==='pin'?'点击角色或心得卡固定位置，再点一次解除':!valid(s)?'角色需要 2×2 空间，请点粉框「可解锁」或填写可解锁格数后自动排布。':pending?'待上阵：'+copyLabel(pending)+'，点击空格或替换在场卡片。':selected>=0?'点击目标格移动或交换，再点原格取消。也可按住直接拖动。':'点粉框「可解锁」开格 · 拖动角色或心得卡换位 · 点错可撤销';
  $('summary').innerHTML=Object.entries({'基础星':stats.base,'卡片联动':stats.cardSum,'芯盒与人数':stats.extra+3*s.pos.length,'封顶扣除':stats.overflow,'特性格卡':stats.feat,'同接加成':stats.audience}).map(([k,v])=>'<div>'+k+'<b>'+v+'</b></div>').join('');
  const row=stats.rows.find(r=>r.i===selected);
  $('inspect').innerHTML=row?'<b>'+copyLabel(row.id)+' · '+xy(row.i)+'　★ '+row.score+'</b> <button onclick="togglePin('+row.i+')">'+(s.pins.includes(row.i)?'解除固定':'固定位置')+'</button> '+(s.pins.includes(row.i)?'':'<button onclick="removeAt('+row.i+')">撤下</button>')+'<br>'+cards[baseId(row.id)].desc+'<br>基础 '+row.star+'　'+row.trace.map(([j,v])=>(j===row.i?'自身':copyLabel(s.grid[j]))+' +'+v).join('　')+'　芯盒 +'+row.bonus+(row.raw>row.score?'　封顶扣除 '+(row.raw-row.score):'')+adjacentStats(row):action==='pin'?'角色固定后占用的四格都会保留。'+(pinCount?' <button onclick="before();s.pins=[];s.rolePins={};repair();render()">全部解除</button>':''):'';
@@ -502,7 +498,7 @@ function info(id){
 }
 function help(){modal(`<h3>排布规则</h3>
 <h4>如何使用</h4>点击角色上阵或下阵，填写面板数值。用 + 选卡，再次点 + 可增加同名卡，各张可单独选 1–9 星。拖动棋子可换位，拖动卡库中带 ⠿ 的副本可上阵或替换，× 删除该张。
-<h4>开格顺序</h4>在棋盘直接点绿色 ＋ 可解锁相邻格，斜角不算。点错使用「撤销」。「重置」回到芯盒初始格，保留角色和卡库。「全解锁」按相邻规则打开全部格子。开格顺序随布局保存。
+<h4>开格顺序</h4>在棋盘直接点粉框「可解锁」打开相邻格，斜角不算。点错使用「撤销」。「重置」回到芯盒初始格，保留角色和卡库。「全解锁」按相邻规则打开全部格子。开格顺序随布局保存。
 <h4>开格规划</h4>填写游戏中剩余的可解锁格数。自动排布会保留所有已开格，并按顺序打开新格。规划完成后次数归零，撤销可回到规划前。<h4>搜索目标</h4>每位角色占 2×2，每张卡占 1 格，同名卡可重复，每张有独立星数，同名摆放效果按各自满足的条件累加。规划新格时允许少放卡以保留空位收益。只排已开格时按容量、上限和库存尽量放满。先最大化总星数，再优先让有特性的卡覆盖更多特性格，再比较卡与角色的相邻对数，仍相同则优先让区域骑士中可获得驻场加成的角色覆盖特性格。特性格计数仅代表覆盖，不保证已激活。未估算战斗胜率。
 <h4>如何加星</h4>普通相邻按上下左右，周围 8 格含对角，同一角色只算一次。每名角色另加 3 星。基础星、卡片效果和芯盒加成相加后，绿 / 蓝 / 紫 / 橙卡分别封顶 15 / 20 / 25 / 30 星。芯盒逻辑取上阵角色逻辑之和。队伍感知总和包含场下角色，留空时仅按上阵角色估算。相邻角色感知按个人填写值计算。前 50 星每星同接 +30，之后每星 +60。空特性格始终显示三角底纹，放入心得卡后以 ◆ 标记，没有通用倍率。三角进攻每满 240 逻辑，闪避、会心卡各加 1 星，最多加 5 星。上阵 3 人时，同时相邻至少 2 名角色的心得卡额外加 10 星。头像仅标记位置。<h4>角色属性与综合战力</h4>悬停棋盘中的角色查看面板，触屏可在移动模式轻点。请在左侧填写未加成面板。加成来自芯盒和直接相邻的心得卡，攻击与抗压先叠加固定值，再乘百分比。综合战力为估算，未计入风格、突破、被动、对手和局内临时效果。未知角色需填写基础值。
 <h4>结果可信度</h4>小规模自动穷举（最多约 35 万种），大规模使用多次随机重启、局部交换和模拟退火。只有完成穷举才会标明模型内最优。强制穷举可能非常久，可随时停止。未用游戏实测逐项校准，未纳入角色专属技能、战斗加成或局内临时修正。
@@ -517,7 +513,7 @@ function run(){
  if(!extra&&!valid(s))return toast('没有足够的 2×2 区域，请填写可解锁格数');
  const previous=s.steps.slice(),origin=s.open.slice();
  if(!$('hiddenPicks').hidden)showPicks();
- const initial=stats.total;before();action='move';s.label='搜索中';draw();
+ const initial=stats.total;before();action='move';draw();
  const source=['data','engine','worker'].map(k=>$(k).textContent).join('\n');
  const url=URL.createObjectURL(new Blob([source],{type:'text/javascript'}));
  const w=worker=new Worker(url);URL.revokeObjectURL(url);
@@ -525,9 +521,9 @@ function run(){
  w.onmessage=e=>{
   if(w!==worker)return;
   const d=e.data;
-  if(d.error){stop();s.label='配置待调整';toast(d.error);draw();return}
+  if(d.error){stop();toast(d.error);draw();return}
   if(!matchesInventory(s,d.g)){
-   stop();s.label='排布未应用';toast('排布与已选卡片不一致，已保留原布局');draw();return
+   stop();toast('排布与已选卡片不一致，已保留原布局');draw();return
   }
   if(extra){
    const route=unlockRoute(s.board,d.open,previous);
@@ -539,12 +535,11 @@ function run(){
   }
   const changed=!!extra||s.grid.join()!=d.g.join()||s.pos.join()!=d.pos.join();
   s.grid=d.g;s.pos=d.pos;
-  if(d.done){stop();s.label=d.exact?'已穷举 · 模型最优':'限时搜索 · 当前最佳'}
-  else s.label=d.exact?'穷举中':'搜索中';
+  if(d.done)stop();
   if(changed||d.done){draw();library();}
-  $('progress').textContent='已评分 '+d.n.toLocaleString()+' 次 · '+d.elapsed.toFixed(1)+' 秒'+(d.done?' · 较原阵容 '+(stats.total>=initial?'+':'')+(stats.total-initial)+' 星':'')+(d.exact&&d.capacity&&!d.done?' · 约 '+Math.min(99,Math.floor(d.n/d.capacity*100))+'%':'')
+  $('progress').textContent=(d.done?(d.exact?'已穷举 · 模型最优':'限时搜索 · 当前最佳'):(d.exact?'穷举中':'搜索中'))+' · 已评分 '+d.n.toLocaleString()+' 次 · '+d.elapsed.toFixed(1)+' 秒'+(d.done?' · 较原阵容 '+(stats.total>=initial?'+':'')+(stats.total-initial)+' 星':'')+(d.exact&&d.capacity&&!d.done?' · 约 '+Math.min(99,Math.floor(d.n/d.capacity*100))+'%':'')
  };
- w.onerror=e=>{stop();s.label='计算中断';draw();toast('计算异常，请检查浏览器是否允许本地 Worker')};
+ w.onerror=e=>{stop();draw();toast('计算异常，请检查浏览器是否允许本地 Worker')};
  w.postMessage(s)
 }
 document.addEventListener('keydown',e=>{if(e.key==='Escape'){cancelGesture();pending=0;selected=-1;draw()}});
