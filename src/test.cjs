@@ -1,5 +1,5 @@
 const fs=require('node:fs'),assert=require('node:assert/strict');
-const src=['data','engine','solver'].map(f=>fs.readFileSync(__dirname+'/'+f+'.js','utf8')).join('\n');
+const src=['data','attributes','panel','fit','engine','solver'].map(f=>fs.readFileSync(__dirname+'/'+f+'.js','utf8')).join('\n');
 const test=Function('assert',src+'\nreturn {valid,makeScorer,solve,cards,boards,roleSets,cells,sq,canUnlock,unlockRoute}') (assert);
 const {valid,makeScorer,solve,cards,boards,roleSets,cells,sq,canUnlock,unlockRoute}=test;
 function sample(board,pos,units,lv=1,logic=0,sense=0,will=0){
@@ -209,8 +209,60 @@ assert.equal(adjacent.traits,1);
 assert.equal(adjacent.rows.filter(t=>t.active).length,2);
 assert.equal(score(13001,[2],{34:92101}).traits,0);
 assert.equal(score(13001,[2],{34:93303}).traits,1);
-const checkPanel=Function('s','stats',src+'\n'+panelSource+'\n'+fs.readFileSync(__dirname+'/attributes.js','utf8')+'\nreturn playerDetails(0)');
+const checkPanel=Function('s','stats',src+'\nreturn playerDetails(0)');
 const vals=checkPanel(duplicateState,adjacent).values;
 assert.equal(vals[7],215+adjacent.total*2);
 assert.equal(vals[1],(1592*1076+15000*adjacent.total)/1000);
 console.log('Trait coverage and adjacent percentage order passed');
+
+// Same unlocked cells and inventory. Compare each style, then replay the 25 vs 20 star example.
+const fitCase=sample(13002,[21],{20:92101,19:92301},3,400,100,400);
+fitCase.roles[0][0]='宣小纸';
+fitCase.members={'宣小纸':{styleId:1,base:[120,1800,100,100,100,100,100,200]}};
+fitCase.open=cells.map(i=>[19,20,21,22,27,28].includes(i));
+function chooseLayout(state){
+ let end;solve(state,r=>end=r);assert(end.done);
+ const stats=makeScorer(state)(end.g,end.pos,true);
+ assert.equal(stats.value,end.best);
+ return {end,stats}
+}
+assert.equal(chooseLayout(fitCase).end.g[20],92101);
+fitCase.members['宣小纸'].styleId=2;
+assert.equal(chooseLayout(fitCase).end.g[20],92301);
+fitCase.members['宣小纸'].styleId=1;
+fitCase.open[29]=true;fitCase.teamSense=600;
+fitCase.grid[20]=93101;fitCase.grid[19]=92101;fitCase.pick={93101:3,92101:3};
+assert.equal(makeScorer(fitCase)(fitCase.grid,fitCase.pos,true).total,25);
+const tilted=chooseLayout(fitCase).stats;
+assert.equal(tilted.total,20);
+assert.equal(tilted.fit[0].links,2);
+assert.equal(tilted.fit[0].gain[0].v,40);
+assert.deepEqual(tilted.fit[0].traits,[93101]);
+const reversed=sample(14001,[0,3],{});
+reversed.roles=[['宣小纸',100,100,100],['星瞳',100,100,100]];
+reversed.fixed=false;
+reversed.open=cells.map(i=>[0,1,3,4,6,7,9,10].includes(i));
+assert.equal(roleSets(reversed).length,2);
+const {styles,bestTraits}=Function(src+';return {styles:battleStyles,bestTraits:preferredTraits}')();
+for(const [name,options] of Object.entries(styles))for(const option of options){
+ const a=sample(13002,[21],{20:93101,29:93205},3,400,100,400);
+ a.roles[0][0]=name;a.members={[name]:{styleId:option.id}};
+ const r=makeScorer(a)(a.grid,a.pos,true);
+ assert(Number.isFinite(r.value));assert.equal(r.fit[0].style,option.name);
+ assert(bestTraits[option.name].every(id=>cards[id].battle));
+ assert(!r.fit[0].traits.includes(93205));
+}
+console.log('Style swaps, 20 vs 25 stars, distinct recipients and all 25 profiles passed');
+
+const starCase={...fitCase,objective:'stars'};
+const high=chooseLayout(starCase).stats;
+assert.equal(high.total,25);
+assert.equal(high.fit[0].links,1);
+assert.equal(high.value,high.total*10000+high.traits*100+high.touch+0.1);
+assert.equal(chooseLayout({...starCase,objective:'fit'}).stats.total,20);
+for(const objective of ['stars','fit']){
+ const a={...plan,objective};
+ const {end}=chooseLayout(a);
+ assert(end.open[20]&&end.g[20]===93101&&unlockRoute(a.board,end.open).legal);
+}
+console.log('Both objectives passed: star-first 25, role benefits 20, pinned expansion legal');

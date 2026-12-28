@@ -108,7 +108,12 @@ function solve(s,report){
   if((++n&2047)===0)update();
   return v
  }
- if(!extra&&valid(s)&&s.grid.filter(Boolean).length===k+pins.length)trial(s.grid,s.pos);
+ // Keep an existing legal lineup as a baseline even while planning extra cells.
+ if(valid(s)&&matchesInventory(s,s.grid)&&s.grid.filter(Boolean).length===k+pins.length){
+  if(extra)active=regions(s.open,s.pos,size).next().value;
+  if(active)trial(s.grid,s.pos);
+  active=s.open
+ }
  const rand=m=>Math.floor(Math.random()*m);
  if(exact){
   for(const {pos,open} of plans||layouts()){
@@ -158,7 +163,7 @@ function solve(s,report){
    const order=shuffle(pool.slice());
    if(reuse){
     for(const j of spots)g[j]=bg[j];
-    order.sort((a,b)=>Number(bg.includes(b))-Number(bg.includes(a)))
+    order.sort((a,b)=>Number(bg.includes(a))-Number(bg.includes(b))) // pop previously chosen cards first
    }
    const rest=order.filter(id=>!g.includes(id));
    let count=g.filter(Boolean).length-pins.length;

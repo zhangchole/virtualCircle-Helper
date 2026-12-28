@@ -29,6 +29,8 @@ function pinnedRole(s,k){
  return s.fixed?s.pos[k]:s.rolePins?.[s.roles[k]?.[0]]
 }
 function roleSets(s,all=true){
+ // Equal training numbers alone do not make two styles interchangeable.
+ const signatures=s.roles.map(([name,...training])=>s.objective==='stars'?training.join():JSON.stringify([training,s.members?.[name]?.base,name,s.members?.[name]?.styleId]));
  const out=[],spots=cells.filter(i=>i<30&&i%6<5&&sq(i).every(j=>s.open[j]&&!s.pins?.includes(j)));
  function add(a){
   if(a.length===s.n){out.push(a);return}
@@ -36,7 +38,7 @@ function roleSets(s,all=true){
    const anchor=pinnedRole(s,a.length);
    if(anchor!=null&&anchor!==i)continue;
    if(a.some(j=>Math.abs(j%6-i%6)<=1&&Math.abs((j/6|0)-(i/6|0))<=1))continue;
-   if(anchor==null&&a.some((j,k)=>pinnedRole(s,k)==null&&j>i&&s.roles[k].slice(1).join()==s.roles[a.length].slice(1).join()))continue;
+   if(anchor==null&&a.some((j,k)=>pinnedRole(s,k)==null&&j>i&&signatures[k]===signatures[a.length]))continue;
    add([...a,i]);if(!all&&out.length)return
   }
  }
@@ -59,7 +61,9 @@ function makeScorer(s){
  const logic=team.reduce((a,r)=>a+r[1],0),sense=s.teamSense??team.reduce((a,r)=>a+r[2],0);
  const senseStars=Math.min(5,Math.floor(sense/300));
  const tag={},caps={};for(const id in s.pick){tag[id]=cards[baseId(id)].tag;caps[id]=10+cards[baseId(id)].rank*5}
- const seenTraits=new Set();
+ const starsOnly=s.objective==='stars';
+ const seenTraits=new Set(),masks=new Uint8Array(36);
+ let fit;
  const links=new Int8Array(36),L=new Int32Array(36),P=L.slice(),W=L.slice(),corner=new Uint8Array(36),star=L.slice();
  let last='',boosted=0;
  function evaluate(g,pos,detail=false){
@@ -67,12 +71,12 @@ function makeScorer(s){
   if(key!==last){
    last=key;
    boosted=type==='区域骑士'?pos.filter(p=>coversSpecial(board,p)).length:0;
-   links.fill(0);corner.fill(0);L.fill(0);P.fill(0);W.fill(0);
+   links.fill(0);masks.fill(0);corner.fill(0);L.fill(0);P.fill(0);W.fill(0);
    pos.forEach((r,k)=>{
     const [name,l,p,w]=team[k],occupied=sq(r),atCorner=[0,4,24,28].includes(r);
     for(const i of cells)if(areas[i][3].some(j=>occupied.includes(j))){
       if(atCorner)corner[i]=1;
-      links[i]++;L[i]=Math.max(L[i],l);P[i]=Math.max(P[i],p);W[i]=Math.max(W[i],w)
+      masks[i]|=1<<k;links[i]++;L[i]=Math.max(L[i],l);P[i]=Math.max(P[i],p);W[i]=Math.max(W[i],w)
     }
    })
   }
@@ -163,10 +167,14 @@ function makeScorer(s){
    touch+=r;if(r)linked++;
    if(detail)rows.push({id,cardId:baseId(id),i,score,raw,bonus,star:s.pick[id],r,special,active,trace:trace[i]})
   }
-  // Integer lexicographic objectives: stars, special-slot cards, player contacts.
-  const value=total*10000+feat*100+touch+boosted/10;
   const audience=30*Math.min(50,total)+60*Math.max(0,total-50);
-  return detail?{value,total,feat,traits:seenTraits.size,gold,purple,blue,boosted,audience,touch,linked,rows,base,extra,cardSum,overflow,logic,sense}:value
+  // Keep the original star-first ordering. Render the same benefit breakdown for both modes.
+  const starValue=total*10000+feat*100+touch+boosted/10;
+  if(starsOnly&&!detail)return starValue;
+  fit??=makeFitModel(s,board,logic);
+  const {utility,result}=fit(g,pos,list,masks,total,audience,seenTraits,detail);
+  const value=starsOnly?starValue:utility*10000+total;
+  return detail?{value,fit:result,total,feat,traits:seenTraits.size,gold,purple,blue,boosted,audience,touch,linked,rows,base,extra,cardSum,overflow,logic,sense}:value
  }
  return evaluate
 }

@@ -42,7 +42,7 @@ function startBoard(state,id){
  state.pos=roleSets(state,false)[0]||[];
  return state
 }
-let s=startBoard({grid:cells.map(()=>0),deep:'3',pick:{},roles:[],members:{},n:0},13001),cardFilter=0,action='move',selected=-1,worker=null,historyStack=[],stats,toastTimer,pending=0;
+let s=startBoard({grid:cells.map(()=>0),deep:'3',objective:'fit',pick:{},roles:[],members:{},n:0},13001),cardFilter=0,action='move',selected=-1,worker=null,historyStack=[],stats,toastTimer,pending=0;
 const key='virtualring.box.v1';
 function check(x){
  const num=(n,max)=>Number.isInteger(n)&&n>=0&&n<=max;
@@ -53,6 +53,7 @@ function check(x){
  return x
 }
 try{let saved=JSON.parse(localStorage.getItem(key));if(saved){
+ if(saved.objective!=='stars')saved.objective='fit';
  delete saved.label;delete saved.limit;
  if(saved.board===13003)saved.board=13009;
  if(!Number.isSafeInteger(saved.teamSense)||saved.teamSense<0)saved.teamSense=null;
@@ -74,9 +75,9 @@ try{let saved=JSON.parse(localStorage.getItem(key));if(saved){
 }}catch{}
 function persist(){try{localStorage.setItem(key,JSON.stringify(s))}catch{}}
 function toast(t){clearTimeout(toastTimer);$('toast').textContent=t;toastTimer=setTimeout(()=>$('toast').textContent='',3200)}
-function stop(){if(worker){worker.terminate();worker=null;persist();$('go').textContent='✦　自动排布';$('progress').textContent='已停止，保留当前最好摆法'}}
+function stop(){if(worker){worker.terminate();worker=null;persist();$('go').textContent='自动排布';$('progress').textContent='已停止，保留当前最好摆法'}}
 function before(){pending=0;stop();historyStack.push(JSON.stringify(s));if(historyStack.length>35)historyStack.shift();selected=-1;$('progress').textContent=''}
-function undo(){pending=0;if(!historyStack.length)return;stop();s=JSON.parse(historyStack.pop());selected=-1;$('progress').textContent='已撤销';render()}
+function undo(){pending=0;if(!historyStack.length)return;stop();const objective=s.objective;s=JSON.parse(historyStack.pop());s.objective=objective;selected=-1;$('progress').textContent='已撤销';render()}
 function repair(){
  s.pins=s.pins.filter(i=>s.open[i]&&s.pick[s.grid[i]]);
  if(!valid(s)){
@@ -96,6 +97,9 @@ function resetBoard(){
  toast('已回到初始格，卡片留在候选区');render()
 }
 function syncTeam(state,names){
+ for(const [name,m] of Object.entries(state.members)){
+  if(!names.includes(name)||!state.roles.some(r=>r[0]===name))delete m.styleId
+ }
  state.roles=names.map(name=>{
   const m=state.members[name]??={};
   return [name,...[0,1,2].map(j=>m.actual?.[j]??0)]
@@ -108,6 +112,7 @@ function importTeam(state){
   for(const [name,m] of Object.entries(state.members)){
    const previous=state.roles.find(r=>r[0]===name);
    if(previous&&m.star!==undefined)m.actual=previous.slice(1);
+   if(!memberStyle(name,m))delete m.styleId;
    delete m.star;delete m.level
   }
   syncTeam(state,state.roles.map(r=>r[0]));
@@ -151,6 +156,20 @@ function editRole(k,j,e){
  e.value=m.actual[j-1]??'';
  draw()
 }
+function changeStyle(k,id){
+ const name=s.roles[k][0],m=s.members[name];
+ if((m.styleId??0)===id||id&&!battleStyles[name].some(style=>style.id===id))return;
+ before();
+ if(id)m.styleId=id;else delete m.styleId;
+ render()
+}
+function stylePicker(name,k,m){
+ const options=battleStyles[name].map(style=>{
+  const attr=['无','任意'].includes(style.attr)?'属性不限':style.attr;
+  return '<option value="'+style.id+'" '+(m.styleId===style.id?'selected':'')+'>'+style.name+' · '+style.slot+' · '+attr+'</option>'
+ });
+ return '<label class="stylePicker" title="角色收益优先时参考所选风格，总星数优先时仅供查看">战斗风格<select aria-label="'+esc(name)+'战斗风格" onchange="changeStyle('+k+',+this.value)"><option value="0">未选择</option>'+options.join('')+'</select></label>'
+}
 function drawTeam(){
  const max=boards[s.board].max;
  $('teamCount').textContent=s.n+' / '+max;
@@ -162,6 +181,7 @@ function drawTeam(){
  $('players').innerHTML=s.roles.map(([name],k)=>{
   const m=s.members[name];
   return `<section class="member"><div class="line"><b>${name}</b><button class="scanRole" onclick="openScan(${k})">识别属性</button><button title="填写未加成的战斗面板" onclick="editBase(${k})">战斗属性 ✎</button></div>
+   ${stylePicker(name,k,m)}
    <div class="training">${[3,1,2].map((j,i)=>{const a=['意志','逻辑','感知'][i];return `<label>${a}<input aria-label="${name}${a}" type="number" min="0" max="9999" placeholder="未填" value="${m.actual?.[j-1]??''}" onchange="editRole(${k},${j},this)"></label>`}).join('')}</div>
 </section>`
  }).join('')||'<p>点击角色上阵，再点一次下阵。</p>'
@@ -172,6 +192,7 @@ function controls(){
  $('presets').querySelector('button').title=rules[boards[s.board].name];
  drawTeam();
  $('teamSense').value=s.teamSense??'';
+ $('objective').value=s.objective;
  $('deep').value=s.deep
 }
 const clamp=(n,max=9999)=>Math.min(max,Math.max(0,Math.floor(+n||0)));
@@ -182,6 +203,13 @@ $('teamSense').oninput=e=>{
  before();s.teamSense=value;draw()
 };
 $('teamSense').onchange=e=>{e.target.value=s.teamSense??''};
+function chooseObjective(value){
+ if(!['fit','stars'].includes(value)||value===s.objective)return;
+ stop();s.objective=value;$('objective').value=value;
+ $('progress').textContent='';
+ persist()
+}
+$('objective').onchange=e=>chooseObjective(e.target.value);
 $('deep').onchange=e=>{stop();s.deep=e.target.value;persist()}
 function expansionHint(){
  const opened=s.open.filter(Boolean).length,remaining=36-opened;
@@ -194,6 +222,17 @@ $('expand').oninput=e=>{stop();s.expand=clamp(e.target.value,36-s.open.filter(Bo
 $('expand').onchange=e=>{e.target.value=s.expand||''};
 function mode(m){pending=0;action=m;selected=-1;draw()}
 function render(){controls();library();draw()}
+function fitSummary(team){
+ const hits=team.reduce((n,p)=>n+p.hits,0);
+ const traits=new Set(team.flatMap(p=>p.traits));
+ return '<details><summary>角色收益 · '+hits+' 处属性匹配 · '+traits.size+' 种推荐特性</summary>'+
+ team.map(p=>{
+  const gain=p.gain.map(x=>x.name+' +'+x.v+(x.ignored?'（风格无效）':x.preferred?'（推荐）':'')).join('、');
+  return '<p><b>'+esc(p.name)+' · '+(p.style||'未选风格')+'</b>　贴身 '+p.links+' 张<br>贴身攻击 +'+(+p.atk.toFixed(2))+'% · 抗压 +'+(+p.hp.toFixed(2))+'%'+
+   (gain?'<br>'+gain:'')+(p.traits.length?'<br>适配的队伍特性：'+p.traits.map(id=>cards[id].name).join('、'):'')+'</p>'
+ }).join('')+'<p>仅列贴身卡的主要属性，含芯盒加成的面板可悬停角色查看。推荐特性按全队已激活种类匹配，仍需满足战斗条件。'+
+ (team.some(p=>!p.known)?'未填战斗属性的角色仅在评分时参考攻击 100、抗压 1500、对抗各 100。':'')+'</p></details>'
+}
 function draw(){
  hideTip();
  $('board').classList.toggle('moving',action==='move');
@@ -251,6 +290,7 @@ function draw(){
  $('steps').textContent='初始格：'+cells.filter(i=>b.open[i]).map(xy).join('、')+(s.steps.length?'。随后：'+s.steps.map(xy).join(' → '):'');
  $('hint').textContent=action==='pin'?'点击角色或心得卡固定位置，再点一次解除':!valid(s)?'角色需要 2×2 空间，请点粉框「可解锁」或填写可解锁格数后自动排布。':pending?'待上阵：'+copyLabel(pending)+'，点击空格或替换在场卡片。':selected>=0?'点击目标格移动或交换，再点原格取消。也可按住直接拖动。':'点粉框「可解锁」开格 · 拖动角色或心得卡换位 · 点错可撤销';
  $('summary').innerHTML=Object.entries({'基础星':stats.base,'卡片联动':stats.cardSum,'芯盒与人数':stats.extra+3*s.pos.length,'封顶扣除':stats.overflow,'特性种类':stats.traits,'同接加成':stats.audience}).map(([k,v])=>'<div>'+k+'<b>'+v+'</b></div>').join('');
+ $('fitInfo').innerHTML=valid(s)&&stats.fit.length?fitSummary(stats.fit):'';
  const active=[...new Set(stats.rows.filter(r=>r.active).map(r=>r.cardId))];
  $('activeTraits').innerHTML=active.length?'<details><summary>特性明细 · 金 '+stats.gold+' / 紫 '+stats.purple+' / 蓝 '+stats.blue+'</summary><p>同名只计一种。按芯盒逻辑估算，战斗中仍需满足触发条件。</p>'+active.map(id=>'<p><b>'+cards[id].name+'</b>　'+traitText(id)+'</p>').join('')+'</details>':'';
  const row=stats.rows.find(r=>r.i===selected);
@@ -527,7 +567,7 @@ function run(){
  const previous=s.steps.slice(),origin=s.open.slice();
  if(!$('hiddenPicks').hidden)showPicks();
  const initial=stats.total;before();action='move';draw();
- const source=['data','engine','worker'].map(k=>$(k).textContent).join('\n');
+ const source=['data','attributes','roleCode','fit','engine','worker'].map(k=>$(k).textContent).join('\n');
  const url=URL.createObjectURL(new Blob([source],{type:'text/javascript'}));
  const w=worker=new Worker(url);URL.revokeObjectURL(url);
  $('go').textContent='■　停止搜索';$('progress').textContent='正在生成合法排布…';
@@ -550,7 +590,7 @@ function run(){
   s.grid=d.g;s.pos=d.pos;
   if(d.done)stop();
   if(changed||d.done){draw();library();}
-  $('progress').textContent=(d.done?(d.exact?'已穷举 · 模型最优':'限时搜索 · 当前最佳'):(d.exact?'穷举中':'搜索中'))+' · 已评分 '+d.n.toLocaleString()+' 次 · '+d.elapsed.toFixed(1)+' 秒'+(d.done?' · 较原阵容 '+(stats.total>=initial?'+':'')+(stats.total-initial)+' 星':'')+(d.exact&&d.capacity&&!d.done?' · 约 '+Math.min(99,Math.floor(d.n/d.capacity*100))+'%':'')
+  $('progress').textContent=(s.objective==='stars'?'总星数优先':'角色收益优先')+' · '+(d.done?(d.exact?'已遍历 · 推荐布局':'限时搜索 · 推荐布局'):(d.exact?'穷举中':'搜索中'))+' · 已评分 '+d.n.toLocaleString()+' 次 · '+d.elapsed.toFixed(1)+' 秒'+(d.done?' · 星数 '+(stats.total>=initial?'+':'')+(stats.total-initial)+' · 下方查看角色收益':'')+(d.exact&&d.capacity&&!d.done?' · 约 '+Math.min(99,Math.floor(d.n/d.capacity*100))+'%':'')
  };
  w.onerror=e=>{stop();draw();toast('计算异常，请检查浏览器是否允许本地 Worker')};
  w.postMessage(s)
@@ -559,8 +599,9 @@ document.addEventListener('keydown',e=>{if(e.key==='Escape'){cancelGesture();pen
 bindPanel();
 render();
 modal(`<section class="start-notice">
- <h3>排布前请注意</h3>
- <p>当前算法优先提高芯盒总星数。<strong>星数越高，实战表现不一定越好。</strong></p>
- <p>自动排布还没有充分考虑每位角色能获得的加成、属性是否适合角色，以及心得卡技能能否触发。建议先查看角色面板和卡牌详情，再按队伍需要调整位置。</p>
- <button class="primary" autofocus onclick="$('dialog').close()">我知道了</button>
+ <h3>选择自动排布目标</h3>
+ <label><input type="radio" name="goal" value="fit" ${s.objective==='fit'?'checked':''} onchange="chooseObjective(this.value)"><span><strong>角色收益优先</strong>结合战斗风格、贴身属性和心得卡特性选位置，可能少拿几颗星。未选风格时均衡评分，未填战斗属性时用参考值。</span></label>
+ <label><input type="radio" name="goal" value="stars" ${s.objective==='stars'?'checked':''} onchange="chooseObjective(this.value)"><span><strong>总星数优先</strong>优先争取更多星数，同星时再比较特性种类和相邻关系。适合冲星，不考虑角色风格。</span></label>
+ <p>选择会自动保存，也能在「自动排布」旁切换。两种算法都不模拟完整战斗，推荐结果不代表胜率。</p>
+ <button class="primary" autofocus onclick="$('dialog').close()">开始使用</button>
 </section>`);

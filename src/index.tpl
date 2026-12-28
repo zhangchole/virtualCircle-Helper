@@ -25,14 +25,14 @@
 </div></section>
 <section class="center">
 <div class="planner">
-<div class="boardtools"><div class="seg"><button id="move" onclick="mode('move')">移动</button><button id="pin" onclick="mode('pin')" title="点选角色或心得卡，固定或解除固定">固定位置</button></div><button onclick="resetBoard()" title="恢复芯盒初始格，保留阵容和候选卡">重置</button><button onclick="undo()" id="undo">撤销</button><button class="primary" id="go" onclick="run()" title="优先总星数，其次特性格与相邻关系">✦　自动排布</button></div>
+<div class="boardtools"><div class="seg"><button id="move" onclick="mode('move')">移动</button><button id="pin" onclick="mode('pin')" title="点选角色或心得卡，固定或解除固定">固定位置</button></div><button onclick="resetBoard()" title="恢复芯盒初始格，保留阵容和候选卡">重置</button><button onclick="undo()" id="undo">撤销</button><select id="objective" aria-label="自动排布目标"><option value="fit">角色收益优先</option><option value="stars">总星数优先</option></select><button class="primary" id="go" onclick="run()">自动排布</button></div>
 <div id="progress" role="status"></div>
 </div>
 <div class="boardpane"><div class="boardhead"><div><span id="bname"></span><small id="unlocks"></small></div><div id="total"></div></div>
 <div class="board moving" id="board"></div>
 <div class="legend"><span class="key-next">可解锁</span><span class="key-open">已解锁</span><span id="used"></span></div></div>
 <div class="hint" id="hint"></div><div id="planRoute" hidden></div><details id="route" hidden><summary></summary><div id="steps"></div></details>
-<div class="pane calc"><div id="summary"></div><div id="activeTraits"></div><div id="inspect"></div><details id="details"><summary>查看全部得分明细</summary><div id="breakdown"></div></details></div>
+<div class="pane calc"><div id="summary"></div><div id="fitInfo"></div><div id="activeTraits"></div><div id="inspect"></div><details id="details"><summary>查看全部得分明细</summary><div id="breakdown"></div></details></div>
 </section>
 <section class="right pane"><h2><i>02</i>心得卡库 <span id="selected"></span><button onclick="openScan()">识别截图</button><button onclick="clearPool()">清空</button></h2>
 <div class="filters"><input id="search" placeholder="搜索卡名" type="search"><div class="seg" id="types"></div><div class="line"><label class="check"><input id="only" type="checkbox"> 已选卡片</label><select id="quality"><option value="0">全部品质</option><option value="4">金色</option><option value="3">紫色</option><option value="2">蓝色</option><option value="1">绿色</option></select></div></div>
@@ -41,4 +41,4 @@
 <footer>虚环 · 芯盒排布助手（非官方）　<span>本地计算，配置保存在当前浏览器</span>　<a href="https://github.com/zhangchole/virtualCircle-Helper" target="_blank" rel="noopener noreferrer">源码与许可</a></footer>
 </main>
 <aside id="roleTip" role="tooltip" hidden></aside><dialog id="dialog"><button class="close" onclick="$('dialog').close()">×</button><div id="content"></div></dialog><div id="toast" role="status"></div>
-<script id="data">/*DATA*/</script><script id="attributes">/*ATTRIBUTES*/</script><script id="rosterData">/*ROSTER*/</script><script id="roleCode">/*PANEL*/</script><script id="engine">/*ENGINE*/</script><script type="text/plain" id="worker">/*SOLVER*/</script><script>/*SCAN*/</script><script>/*APP*/</script></body></html>
+<script id="data">/*DATA*/</script><script id="attributes">/*ATTRIBUTES*/</script><script id="rosterData">/*ROSTER*/</script><script id="roleCode">/*PANEL*/</script><script id="fit">/*FIT*/</script><script id="engine">/*ENGINE*/</script><script type="text/plain" id="worker">/*SOLVER*/</script><script>/*SCAN*/</script><script>/*APP*/</script></body></html>

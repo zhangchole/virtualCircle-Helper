@@ -4,7 +4,7 @@ from pathlib import Path
 base=Path(__file__).resolve().parent
 html=(base/'index.tpl').read_text(encoding='utf8')
 html=html.replace('/*LICENSE*/',(base/'../LICENSE').read_text(encoding='utf8').strip())
-for k in ['style.css','data.js','attributes.js','roster.js','panel.js','engine.js','solver.js','scan.js','app.js']:
+for k in ['style.css','data.js','attributes.js','roster.js','panel.js','fit.js','engine.js','solver.js','scan.js','app.js']:
     name='CSS' if k=='style.css' else k.split('.')[0].upper()
     source=(base/k).read_text(encoding='utf-8-sig')
     if k=='app.js':
