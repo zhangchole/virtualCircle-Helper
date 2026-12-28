@@ -1,8 +1,15 @@
+import json
 from pathlib import Path
 base=Path(__file__).resolve().parent
 html=(base/'index.tpl').read_text(encoding='utf8')
-for k in ['style.css','data.js','attributes.js','roster.js','panel.js','engine.js','solver.js','app.js']:
+html=html.replace('/*LICENSE*/',(base/'../LICENSE').read_text(encoding='utf8').strip())
+for k in ['style.css','data.js','attributes.js','roster.js','panel.js','engine.js','solver.js','scan.js','app.js']:
     name='CSS' if k=='style.css' else k.split('.')[0].upper()
     source=(base/k).read_text(encoding='utf-8-sig')
+    if k=='app.js':
+        source='const traitTable='+json.dumps(json.loads((base/'traits.json').read_text(encoding='utf8')),ensure_ascii=False)+';\n'+source
+    if k=='style.css':
+        icons=json.loads((base/'card-icons.json').read_text(encoding='utf8'))
+        source+='\n'.join(f'.card-art-{int(i)}{{--image:url("{url}")}}' for i,url in icons.items())
     html=html.replace('/*'+name+'*/',source)
 (base.parent/'docs'/'index.html').write_text(html,encoding='utf8')

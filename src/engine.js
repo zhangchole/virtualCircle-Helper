@@ -59,6 +59,7 @@ function makeScorer(s){
  const logic=team.reduce((a,r)=>a+r[1],0),sense=s.teamSense??team.reduce((a,r)=>a+r[2],0);
  const senseStars=Math.min(5,Math.floor(sense/300));
  const tag={},caps={};for(const id in s.pick){tag[id]=cards[baseId(id)].tag;caps[id]=10+cards[baseId(id)].rank*5}
+ const seenTraits=new Set();
  const links=new Int8Array(36),L=new Int32Array(36),P=L.slice(),W=L.slice(),corner=new Uint8Array(36),star=L.slice();
  let last='',boosted=0;
  function evaluate(g,pos,detail=false){
@@ -75,6 +76,8 @@ function makeScorer(s){
     }
    })
   }
+  seenTraits.clear();
+  let gold=0,purple=0,blue=0;
   let total=pos.length*3,feat=0,touch=0,linked=0,base=0,cardSum=0,extra=0,overflow=0;
   const list=[],trace=detail?cells.map(()=>[]):null;
   for(let i=0;i<36;i++)if(g[i]){list.push(i);star[i]=s.pick[g[i]];base+=star[i]}
@@ -93,7 +96,7 @@ function makeScorer(s){
     case 91101:case 91202:case 91303:case 91401:if(r)give(2);break;
     case 91102:case 91203:case 91301:case 91402:give(1,3,t);break;
     case 91103:case 91201:case 91302:case 91403:if(row())give(3);break;
-    case 91304:give((r+row())*2+floor(logic/450));break;
+    case 91304:give((r+row())*2+Math.min(30,floor(logic/450)));break;
     case 92101:case 92103:if(same())give(1,3,1);if(l>=(baseId(id)===92101?100:300))give(baseId(id)===92101?2:4);break;
     case 92102:if(row())give(4);if(l>=200)give(2);break;
     case 92104:if(r)give(3);if(l>=300)give(3);break;
@@ -111,24 +114,24 @@ function makeScorer(s){
     case 92404:if(!count(3,1))give(3);if(w>=300)give(3);break;
     case 93101:give(2+(l>=400?3:0),3,t);break;
     case 93102:give(2,1);if(w>=480)give(3,1,t);break;
-    case 93103:give(3+floor(logic/650),2,t);break;
+    case 93103:give(3+Math.min(30,floor(logic/650)),2,t);break;
     case 93104:give((same()?0:4)+floor(w/350));break;
     case 93105:give((r?4:0)+floor(l/300));break;
     case 93201:if(count(1)===1)give(3,1);if(l>=200)give(2,1,t);break;
-    case 93202:if(r)give(2,1);give(floor(sense/800)*2,1,t);break;
-    case 93203:if(count(5,t))give(2,5);give(2+floor(sense/700));break;
-    case 93204:if(count()===1)give(3,3);give(floor(logic/650));break;
+    case 93202:if(r)give(2,1);give(Math.min(30,floor(sense/800))*2,1,t);break;
+    case 93203:if(count(5,t))give(2,5);give(2+Math.min(30,floor(sense/700)));break;
+    case 93204:if(count()===1)give(3,3);give(Math.min(30,floor(logic/650)));break;
     case 93205:give((r>=2?8:r?3:0)+floor(p/400));break;
     case 93206:give((same()?6:3)+floor(p/250));break;
-    case 93301:if(count(2)===count(2,t))give(4,2,t);give(floor(logic/600));break;
+    case 93301:if(count(2)===count(2,t))give(4,2,t);give(Math.min(30,floor(logic/600)));break;
     case 93302:if(r)give(2,5);if(w>=480)give(1,3);break;
     case 93303:give(3,1,t);if(row())give(1,4,t);break;
     case 93304:if(count(5,t))give(3,5);if(r)give(2);break;
     case 93305:give(3+floor(l/400)*2);give(2,1,t,false);break;
     case 93401:give(2+count()*2);give(floor(l/350),3,t);break;
-    case 93402:give(2,2);give(floor(sense/800),1,t);break;
+    case 93402:give(2,2);give(Math.min(30,floor(sense/800)),1,t);break;
     case 93403:give(2,5);give(floor(p/500),5,t);break;
-    case 93404:if(count(2)===1)give(3,2);give(floor(sense/400));break;
+    case 93404:if(count(2)===1)give(3,2);give(Math.min(30,floor(sense/400)));break;
     case 93405:if(r)give(1,4,t);give(+(sense>=600)+ +(sense>=1500),4);break;
     case 94101:if(r)give(9);give(floor(w/300),1);break;
     case 94102:give(5+floor(l/300),5,t);break;
@@ -149,13 +152,21 @@ function makeScorer(s){
    else bonus=Math.floor(W[i]/200);
    const raw=star[i]+bonus,score=Math.min(caps[id],raw);
    total+=score;extra+=bonus;cardSum+=star[i]-s.pick[id];overflow+=raw-score;
-   if(special&&cards[baseId(id)].battle)feat++;touch+=r;if(r)linked++;
-   if(detail)rows.push({id,cardId:baseId(id),i,score,raw,bonus,star:s.pick[id],r,special,trace:trace[i]})
+   const kind=baseId(id),card=cards[kind];
+   const active=!!(special&&card.battle&&(r||kind===93303));
+   if(active&&!seenTraits.has(kind)){
+    seenTraits.add(kind);feat++;
+    if(card.rank===4)gold++;
+    else if(card.rank===3)purple++;
+    else blue++
+   }
+   touch+=r;if(r)linked++;
+   if(detail)rows.push({id,cardId:baseId(id),i,score,raw,bonus,star:s.pick[id],r,special,active,trace:trace[i]})
   }
   // Integer lexicographic objectives: stars, special-slot cards, player contacts.
   const value=total*10000+feat*100+touch+boosted/10;
   const audience=30*Math.min(50,total)+60*Math.max(0,total-50);
-  return detail?{value,total,feat,boosted,audience,touch,linked,rows,base,extra,cardSum,overflow,logic,sense}:value
+  return detail?{value,total,feat,traits:seenTraits.size,gold,purple,blue,boosted,audience,touch,linked,rows,base,extra,cardSum,overflow,logic,sense}:value
  }
  return evaluate
 }

@@ -51,7 +51,7 @@ function solve(s,report){
  const sets=roleSets(extra?full:s).filter(pos=>!extra||pos.flatMap(sq).filter(i=>!s.open[i]).length<=extra);
  const pool=Object.keys(s.pick).map(Number).filter(id=>!seed.includes(id)),free=size-4*s.n-pins.length;
  if(!sets.length)return report({error:'没有能容纳所有角色的 2×2 区域，请增加可解锁格数或减少上阵人数。'});
- const k=Math.min(free,pool.length,(s.limit||36)-pins.length);
+ const k=Math.min(free,pool.length);
  const slots=(pos,open)=>{const used=pos.flatMap(sq);return cells.filter(i=>open[i]&&!seed[i]&&!used.includes(i))};
  // Copies with the same card and base stars are interchangeable during search.
  const buckets=new Map();

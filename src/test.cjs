@@ -4,7 +4,7 @@ const test=Function('assert',src+'\nreturn {valid,makeScorer,solve,cards,boards,
 const {valid,makeScorer,solve,cards,boards,roleSets,cells,sq,canUnlock,unlockRoute}=test;
 function sample(board,pos,units,lv=1,logic=0,sense=0,will=0){
  let grid=cells.map(i=>units[i]||0);
- return {board,grid,open:cells.map(()=>true),roles:pos.map(()=>['R',logic,sense,will]),n:pos.length,pos,fixed:true,pick:Object.fromEntries(Object.values(units).map(id=>[id,lv])),limit:0,deep:'3'}
+ return {board,grid,open:cells.map(()=>true),roles:pos.map(()=>['R',logic,sense,will]),n:pos.length,pos,fixed:true,pick:Object.fromEntries(Object.values(units).map(id=>[id,lv])),deep:'3'}
 }
 function score(...args){const s=sample(...args);assert(valid(s));return makeScorer(s)(s.grid,s.pos,true)}
 assert.equal(score(13001,[0,3,24],{2:93205}).total,9+1+8+10)
@@ -40,10 +40,10 @@ for(const [id,b] of Object.entries(boards)){
  assert(roleSets(s).length>0)
 }
 let s=sample(13001,[0],{2:93205,3:92101,4:93101});
-s.open=cells.map(i=>[0,1,6,7,2,3,4,5].includes(i));s.limit=2;s.grid[4]=0;
-let result;solve(s,r=>result=r);assert(result.done&&result.exact&&result.capacity===36)
+s.open=cells.map(i=>[0,1,6,7,2,3].includes(i));s.grid[4]=0;
+let result;solve(s,r=>result=r);assert(result.done&&result.exact&&result.capacity===6)
 let brute=0,calc=makeScorer(s);
-for(let i=2;i<=5;i++)for(let j=2;j<=5;j++)if(i!==j)
+for(let i=2;i<=3;i++)for(let j=2;j<=3;j++)if(i!==j)
  for(const a of Object.keys(s.pick))for(const b of Object.keys(s.pick))if(a!==b)
  brute=Math.max(brute,calc(cells.map(x=>x===i?+a:x===j?+b:0),s.pos))
 assert.equal(result.best,brute);
@@ -62,9 +62,9 @@ copies.open=cells.map(i=>[0,1,2,3,4,5,6,7].includes(i));
 solve(copies,r=>result=r);
 assert.equal(result.capacity,12);
 assert.deepEqual(result.g.filter(Boolean).sort(),[92101,192101,292101].sort());
-copies.limit=2;copies.grid[4]=0;
+copies.open[4]=copies.open[5]=false;copies.grid[4]=0;
 solve(copies,r=>result=r);
-assert.equal(result.capacity,18);assert(result.g.includes(192101));
+assert.equal(result.capacity,3);assert(result.g.includes(192101));
 const full=sample(12004,[0],{});
 for(let i=0;i<40;i++)full.pick[92101+i*100000]=1;
 solve(full,r=>result=r);
@@ -92,7 +92,7 @@ assert.equal(estimatePower([74,879,100,100,44,90,128,134]),84);
 console.log('Character panel reference values passed');
 copies.pins=[2];
 solve(copies,r=>result=r);
-assert.equal(result.capacity,6);
+assert.equal(result.capacity,2);
 assert.equal(result.g[2],92101);
 assert.equal(result.g.filter(Boolean).length,2);
 copies.pins=[2,3];
@@ -180,7 +180,7 @@ for(const id of [13002,14003]){
   assert.deepEqual(r.rows.map(x=>x.bonus),[stars,stars,0])
  }
  const v=sample(id,[0],{2:91101,3:92303});
- v.open=cells.map(i=>[0,1,2,6,7].includes(i));v.grid[3]=0;v.limit=1;
+ v.open=cells.map(i=>[0,1,2,6,7].includes(i));v.grid[3]=0;
  for(const total of [0,1500]){
   v.teamSense=total;solve(v,r=>result=r);
   assert.equal(result.g[2],total?91101:92303)
@@ -198,3 +198,19 @@ assert.equal(withTotal(1500,12004,[0],{2:92201},1,0,0).rows[0].score,5);
 assert.equal(withTotal(1500,12004,[0],{2:92201},1,0,200).rows[0].score,7);
 assert.equal(boards[13009].open.filter(Boolean).length,8);
 console.log('Team total, individual perception, optimizer and corner rules passed');
+
+// A repeated trait counts once, while adjacent copies still grant separate stats.
+const traitRows=JSON.parse(fs.readFileSync(__dirname+'/traits.json','utf8'));
+assert.deepEqual(Object.keys(traitRows),Object.keys(cards).filter(id=>cards[id].battle));
+const duplicateState=sample(13001,[2],{1:92101,4:192101});
+duplicateState.members={R:{base:[115,1592,100,100,113,125,123,215]}};
+const adjacent=makeScorer(duplicateState)(duplicateState.grid,duplicateState.pos,true);
+assert.equal(adjacent.traits,1);
+assert.equal(adjacent.rows.filter(t=>t.active).length,2);
+assert.equal(score(13001,[2],{34:92101}).traits,0);
+assert.equal(score(13001,[2],{34:93303}).traits,1);
+const checkPanel=Function('s','stats',src+'\n'+panelSource+'\n'+fs.readFileSync(__dirname+'/attributes.js','utf8')+'\nreturn playerDetails(0)');
+const vals=checkPanel(duplicateState,adjacent).values;
+assert.equal(vals[7],215+adjacent.total*2);
+assert.equal(vals[1],(1592*1076+15000*adjacent.total)/1000);
+console.log('Trait coverage and adjacent percentage order passed');

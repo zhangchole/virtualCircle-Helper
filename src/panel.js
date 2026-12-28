@@ -31,7 +31,7 @@ function playerDetails(k){
  const bonus=perStar*stats.total;
  const values=fields.map((name,j)=>{
   const v=base?.[j]||0,m=mods[name]||0;
-  return j<2?(v+(j?bonus*15+extraHp:bonus))*(1+m/100):v+m
+  return j<2?(v*(1000+Math.round(m*10))+(j?bonus*15+extraHp:bonus)*1000)/1000:v+m
  });
  return {base,links,mods,effects,values,power:base?estimatePower(values,mods):null}
 }
@@ -50,9 +50,10 @@ function panelHTML(k,d){
   return '<div class="p-line"><span>'+sym+label+'</span><b>'+num+'</b><em>'+plus+'</em></div>'
  }
  const lines=fields.map((name,j)=>{
-  const delta=Math.round(values[j])-(base?.[j]||0);
+  const display=j<2?+values[j].toFixed(1):Math.round(values[j]);
+  const delta=+(display-(base?.[j]||0)).toFixed(1);
   const mark=j>=4?icon([3,2,4,1][j-4]):'';
-  return row(name,base?Math.round(values[j]):'—',base&&delta?'(+'+delta+')':'',mark)
+  return row(name,base?display:'—',base&&delta?'(+'+delta+')':'',mark)
  });
  return '<div class="ptop">'+esc(name)+' <small>估算</small></div><h4>养成属性</h4>'+
  attrs.map((v,j)=>row(['意志','逻辑','感知'][j],grade(v),'('+v+')')).join('')+
