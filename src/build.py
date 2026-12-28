@@ -10,8 +10,9 @@ for k in ['style.css','data.js','attributes.js','roster.js','panel.js','engine.j
     if k=='app.js':
         source='const traitTable='+json.dumps(json.loads((base/'traits.json').read_text(encoding='utf8')),ensure_ascii=False)+';\n'+source
     if k=='style.css':
-        portraits=base64.b64encode((base/'portraits.jpg').read_bytes()).decode('ascii')
-        source=source.replace('url("portraits.jpg")',f'url("data:image/jpeg;base64,{portraits}")')
+        for filename in ('portraits.jpg','portraits-extra.jpg','portraits-lulu.jpg'):
+            portraits=base64.b64encode((base/filename).read_bytes()).decode('ascii')
+            source=source.replace(f'url("{filename}")',f'url("data:image/jpeg;base64,{portraits}")')
         icons=json.loads((base/'card-icons.json').read_text(encoding='utf8'))
         source+='\n'.join(f'.card-art-{int(i)}{{--image:url("{url}")}}' for i,url in icons.items())
     html=html.replace('/*'+name+'*/',source)

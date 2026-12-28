@@ -76,7 +76,9 @@ input[type=number]{appearance:textfield}input::-webkit-inner-spin-button{appeara
 .tile .score:before{content:'★ ';font-size:2.4cqw}.tile .symbol{margin-top:auto}
 .tile.role{background:linear-gradient(138deg,var(--hi),var(--lo));border:2px solid #a5fa96;color:white;isolation:isolate;justify-content:flex-end}
 .tile.role:before{content:'';position:absolute;inset:0;background:linear-gradient(125deg,transparent 48%,#ffffff15 48% 68%,transparent 68%),repeating-linear-gradient(45deg,#ffffff13 0 1px,transparent 1px 10px);z-index:-1}
-.role .portrait{position:absolute;inset:0;z-index:-1;background:#fff url("portraits.jpg") no-repeat var(--face-x) calc(100% * 35 / 104);background-size:calc(100% * 1694 / 186) auto}
+.role .portrait{position:absolute;inset:0;z-index:-1;background:#fff url("portraits.jpg") no-repeat}
+.role .portrait[data-sheet="extra"]{background-image:url("portraits-extra.jpg")}
+.role .portrait[data-sheet="lulu"]{background-image:url("portraits-lulu.jpg")}
 .tile.role:has(.portrait) strong{width:100%;max-width:none;margin:0;line-height:1.65;background:var(--lo);color:white;text-align:center}
 .tile.role:has(.portrait) .idx{left:0;top:0;background:var(--lo);padding:0 4%;color:white;border-radius:0 0 6px 0;font-size:3.35cqw}
 .tile.role:has(.portrait) .powerBadge{right:0;top:0;background:#221d3bd9;border-radius:0 0 0 6px}

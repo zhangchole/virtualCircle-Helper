@@ -1,16 +1,24 @@
 const $=id=>document.getElementById(id), tags=['全部','格挡','闪避','会心','破招'],ranks=['','绿','蓝','紫','金'];
 const colors=rarityRGB.map(rgb=>rgb?['rgb('+rgb.join(',')+')','#fff','#303139']:[]);
 const color=c=>'--tone:'+colors[c.rank][0]+';--wash:'+colors[c.rank][1]+';--txt:'+colors[c.rank][2];
-// Horizontal centers in portraits.jpg. Show a 186px square starting at y=35.
+// Horizontal centers and square viewports use the original screenshot coordinates.
 const portraitCenters=new Map([
  ['宣小纸',99],['东爱璃',312],['星瞳',526],['七海',739],
  ['恬豆',952],['永雏塔菲',1166],['雪糕',1379],['早稻叽',1592]
 ]);
+const portraitSheets=[
+ {centers:portraitCenters,css:'',width:1694,height:290,size:186,top:35},
+ {centers:new Map([['雫るる',873],['扇宝',1220],['白神遥',2260]]),css:'extra',width:2425,height:485,size:306,top:72},
+ {centers:new Map([['折原露露',101]]),css:'lulu',width:212,height:305,size:190,top:42}
+];
 function roleArt(name,role){
- const center=portraitCenters.get(aliases[name]??name);
- if(center===undefined)return '<svg class="art" viewBox="0 0 100 100">'+art[role]+'</svg>';
- const x=100*(center-93)/(1694-186);
- return '<span class="portrait" aria-hidden="true" style="--face-x:'+x+'%"></span>';
+ const key=aliases[name]??name;
+ const sheet=portraitSheets.find(item=>item.centers.has(key));
+ if(!sheet)return '<svg class="art" viewBox="0 0 100 100">'+art[role]+'</svg>';
+ const {centers,css,width,height,size,top}=sheet;
+ const x=100*(centers.get(key)-size/2)/(width-size);
+ const y=100*top/(height-size);
+ return '<span class="portrait" data-sheet="'+css+'" aria-hidden="true" style="background-position:'+x+'% '+y+'%;background-size:'+100*width/size+'% auto"></span>';
 }
 const art=[
 '<path d="M11 18 34 28 50 24 66 28 89 18 80 54 88 65 64 72 50 94 36 72 12 65 20 54Z" fill="#fff"/><path fill="#dacaff" d="M11 18 35 40 20 54ZM89 18 65 40 80 54ZM20 54 50 67 80 54 64 72 50 94 36 72Z"/><path fill="#48288b" d="M16 25 33 39 22 47ZM84 25 67 39 78 47ZM24 52 42 57 45 64 32 60ZM76 52 58 57 55 64 68 60ZM44 75H56L50 82Z"/><path fill="#9770fb" d="M50 24 58 42 50 57 42 42Z"/>',
