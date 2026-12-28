@@ -1,0 +1,163 @@
+const fs=require('node:fs'),assert=require('node:assert/strict');
+const src=['data','engine','solver'].map(f=>fs.readFileSync(__dirname+'/'+f+'.js','utf8')).join('\n');
+const test=Function('assert',src+'\nreturn {valid,makeScorer,solve,cards,boards,roleSets,cells,sq,canUnlock,unlockRoute}') (assert);
+const {valid,makeScorer,solve,cards,boards,roleSets,cells,sq,canUnlock,unlockRoute}=test;
+function sample(board,pos,units,lv=1,logic=0,sense=0,will=0){
+ let grid=cells.map(i=>units[i]||0);
+ return {board,grid,open:cells.map(()=>true),roles:pos.map(()=>['R',logic,sense,will]),n:pos.length,pos,fixed:true,pick:Object.fromEntries(Object.values(units).map(id=>[id,lv])),limit:0,deep:'3'}
+}
+function score(...args){const s=sample(...args);assert(valid(s));return makeScorer(s)(s.grid,s.pos,true)}
+assert.equal(score(13001,[0,3,24],{2:93205}).total,9+1+8+8)
+assert.equal(score(13001,[0,3],{2:93205}).total,6+1+8)
+assert.equal(score(13001,[0],{14:93205}).total,4)
+assert.equal(score(13001,[0],{2:92101,3:93101},1,100).total,3+2+2+2+4)
+assert.equal(score(13002,[0,24],{4:92402}).total,6+1+4)
+assert.equal(score(13003,[0],{2:94101},9,0,0,3000).total,33)
+assert.equal(score(12004,[0],{2:91101},1,0,0,200).total,7)
+assert.equal(score(13004,[0],{2:91101},1,0,300,0).total,7)
+assert.equal(score(13001,[0],{2:92203,9:92101}).rows[0].score,7)
+assert.equal(score(13001,[0],{2:92203,3:92101}).rows[0].score,3)
+assert.equal(score(13001,[0],{2:93403,9:92101}).rows[1].score,3)
+assert.equal(score(13001,[0],{2:92402,5:92401}).rows[0].score,6)
+assert.equal(score(13001,[0],{2:94402,32:92401}).rows[1].score,6)
+assert.equal(score(13001,[0],{2:93102,3:92101},1,0,0,480).rows[1].score,7)
+assert.equal(Object.keys(cards).length,58)
+for(const id of Object.keys(cards).map(Number)){
+ const r=score(13001,[0,3,24],{2:id},9,3000,3000,3000);
+ assert(Number.isFinite(r.total));assert(r.total<=19+5*cards[id].rank)
+}
+for(const [id,b] of Object.entries(boards)){
+ const s=sample(+id,[0],{});
+ s.open=b.open;s.fixed=false;
+ assert(roleSets(s).length>0)
+}
+let s=sample(13001,[0],{2:93205,3:92101,4:93101});
+s.open=cells.map(i=>[0,1,6,7,2,3,4,5].includes(i));s.limit=2;s.grid[4]=0;
+let result;solve(s,r=>result=r);assert(result.done&&result.exact&&result.capacity===36)
+let brute=0,calc=makeScorer(s);
+for(let i=2;i<=5;i++)for(let j=2;j<=5;j++)if(i!==j)
+ for(const a of Object.keys(s.pick))for(const b of Object.keys(s.pick))if(a!==b)
+ brute=Math.max(brute,calc(cells.map(x=>x===i?+a:x===j?+b:0),s.pos))
+assert.equal(result.best,brute);
+console.log('58 cards, 10 boards, placement rules and exhaustive subset test passed');
+// Physical copies: independent stars, same trigger thresholds and stacking.
+for(const id of Object.keys(cards).map(Number)){
+ const a=score(12004,[0],{2:id,3:93103},3,150,200,300);
+ const b=score(12004,[0],{2:id+100000,3:93103},3,150,200,300);
+ assert.equal(a.total,b.total,id+' changed when duplicated')
+}
+const copies=sample(12004,[0],{2:92101,3:192101,4:292101},1,150);
+copies.pick[192101]=7;
+let scored=makeScorer(copies)(copies.grid,copies.pos,true);
+assert.deepEqual(scored.rows.map(r=>r.score),[5,10,3]);
+copies.open=cells.map(i=>[0,1,2,3,4,5,6,7].includes(i));
+solve(copies,r=>result=r);
+assert.equal(result.capacity,12);
+assert.deepEqual(result.g.filter(Boolean).sort(),[92101,192101,292101].sort());
+copies.limit=2;copies.grid[4]=0;
+solve(copies,r=>result=r);
+assert.equal(result.capacity,18);assert(result.g.includes(192101));
+const full=sample(12004,[0],{});
+for(let i=0;i<40;i++)full.pick[92101+i*100000]=1;
+solve(full,r=>result=r);
+assert.equal(result.capacity,1);assert.equal(new Set(result.g.filter(Boolean)).size,32);
+console.log('Duplicate equivalence, stacking, selection and 32-card layout passed');
+for(const id in boards){
+ const mask=boards[id].open.slice(),full=unlockRoute(id,cells.map(()=>true));
+ assert(full.legal);
+ for(const i of full.steps){
+  assert(!mask[i]);assert(canUnlock(mask,i));
+  assert(cells.some(j=>mask[j]&&Math.abs(j%6-i%6)+Math.abs((j/6|0)-(i/6|0))===1));mask[i]=true
+ }
+ assert(mask.every(Boolean))
+}
+const start=boards[13001].open.slice();
+assert(!canUnlock(start,7));assert(canUnlock(start,8));
+assert(!canUnlock(cells.map(i=>i===5),6));
+start[2]=true;assert(!unlockRoute(13001,start).legal);
+start[8]=true;assert.deepEqual(unlockRoute(13001,start,[8,2]).steps,[8,2]);
+console.log('Unlock routes passed for all 10 presets')
+const panelSource=['roster','panel'].map(f=>fs.readFileSync(__dirname+'/'+f+'.js','utf8')).join('\n');
+const {grade,estimatePower}=Function(panelSource+'\nreturn {grade,estimatePower}')();
+assert.deepEqual([665,631,325].map(grade),['B-','B-','D+']);
+assert.equal(estimatePower([74,879,100,100,44,90,128,134]),84);
+console.log('Character panel reference values passed');
+copies.pins=[2];
+solve(copies,r=>result=r);
+assert.equal(result.capacity,6);
+assert.equal(result.g[2],92101);
+assert.equal(result.g.filter(Boolean).length,2);
+copies.pins=[2,3];
+solve(copies,r=>result=r);
+assert.equal(result.capacity,1);
+assert.deepEqual(result.g,copies.grid);
+const pinned=sample(13001,[0],{2:92101,3:192101,4:93101,5:92102,8:93205});
+pinned.fixed=false;pinned.pins=[2,8];pinned.deep='.05';
+assert(!valid(pinned,[1]));
+solve(pinned,r=>result=r);
+assert(result.done&&!result.exact&&valid(pinned,result.pos));
+for(const i of pinned.pins)assert.equal(result.g[i],pinned.grid[i]);
+assert.equal(new Set(result.g.filter(Boolean)).size,5);
+console.log('Pinned copies, all pinned and timed search passed');
+const matchesInventory=Function(src+';return matchesInventory')();
+const filtered=sample(13002,[21],{20:93101,26:93402});
+assert(matchesInventory(filtered,filtered.grid));
+for(const other of [94101,93101,193402]){
+ const bad=filtered.grid.slice();bad[26]=other;
+ assert(!matchesInventory(filtered,bad))
+}
+console.log('Inventory guards passed');
+// Independent check: grow from a partially opened board one legal step at a time.
+const {regions,boardEffects}=Function(src+';return {regions,boardEffects}')();
+for(const id of Object.keys(boards)){
+ const opened=boards[id].open.slice();
+ opened[cells.find(i=>canUnlock(opened,i))]=true;
+ let reachable=new Map([[opened.join(),opened]]);
+ for(let i=0;i<2;i++){
+  const next=new Map();
+  for(const mask of reachable.values())for(const j of cells)if(canUnlock(mask,j)){
+   const m=mask.slice();m[j]=true;next.set(m.join(),m)
+  }
+  reachable=next
+ }
+ const masks=[...reachable.values()];
+ for(const p of cells.filter(i=>i%6<5&&i<30)){
+  const actual=[...regions(opened,[p],opened.filter(Boolean).length+2)].map(m=>m.join());
+  const expected=masks.filter(m=>sq(p).every(i=>m[i])).map(m=>m.join());
+  assert.deepEqual(actual.sort(),expected.sort())
+ }
+}
+const plan=sample(13002,[21],{20:93101,26:93402});
+plan.open=boards[13002].open.slice();plan.open[20]=true;plan.pins=[20];plan.grid[26]=0;
+plan.expand=2;plan.pick[93101]=5;
+solve(plan,r=>result=r);
+assert(result.done&&result.exact&&result.open[20]&&result.g[20]===93101);
+let max=-1;
+const evaluate=makeScorer(plan);
+for(const i of cells)if(canUnlock(plan.open,i)){
+ const open=plan.open.slice();open[i]=true;
+ for(const j of cells)if(canUnlock(open,j)){
+  for(const at of [i,j,-1]){
+   const grid=plan.grid.slice();if(at>=0)grid[at]=93402;
+   max=Math.max(max,evaluate(grid,[21]))
+  }
+ }
+}
+assert.equal(result.best,max);
+assert.equal(boardEffects(boards[13002],[21],0,15)['驻场加成'],20);
+assert.equal(boardEffects(boards[13002],[0],0,15)['驻场加成'],20);
+assert.deepEqual(boardEffects(boards[13002],[1],0,15),{'驻场加成':20});
+assert.deepEqual(boardEffects(boards[13002],[26],0,15),{'驻场加成':20});
+assert.equal(score(13002,[0],{2:93101},1,0,3000).rows[0].bonus,5);
+console.log('All 10 expansion masks, partial-board optimum, locked copies and special effects passed');
+const mixed=sample(13002,[21,0],{20:93101,9:93402});
+mixed.roles[0][0]='宣小纸';mixed.roles[1][0]='星瞳';mixed.fixed=false;
+mixed.pins=[20];mixed.rolePins={'宣小纸':21};
+assert(valid(mixed,[21,0])&&!valid(mixed,[0,21]));
+assert(roleSets(mixed).some(([first,second])=>first===21&&second===0));
+assert(roleSets(mixed).every(([first,second])=>first===21&&!sq(second).includes(20)));
+mixed.deep='.03';mixed.open[35]=false;mixed.expand=1;
+solve(mixed,r=>result=r);
+assert(result.done&&result.pos[0]===21&&result.g[20]===93101);
+for(const i of sq(21))assert(!result.g[i]);
+console.log('Independent 2x2 character and card pins passed');

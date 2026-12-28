@@ -1,0 +1,103 @@
+const fields=['攻击','抗压','协同','积极','会心','闪避','破招','格挡'];
+const grade=v=>gradeList.filter(([min])=>v>=min).at(-1)[1];
+const aliases={'塔菲':'永雏塔菲','七海Nana7mi':'七海','东爱璃Lovely':'东爱璃','雫lulu':'雫るる','恬豆发芽了':'恬豆','伊万酱哒油':'伊万','雪糕cheese':'雪糕','宣小纸不怕火':'宣小纸','白神遥Haruka':'白神遥'};
+function baseStats(k){
+ const custom=s.members[s.roles[k][0]].base;
+ if(Array.isArray(custom)&&custom.length===8&&custom.every(x=>Number.isInteger(x)&&x>=0&&x<=999999))return custom;
+ return null
+}
+// Formula.综合能力: estimate from available panel attributes. Unmodelled modifiers are neutral.
+function estimatePower(v,mods={}){
+ const [attack,hp,assist,positive,...counter]=v;
+ const chances=counter.reduce((sum,x)=>sum+x/(x+2400),0);
+ const raw=3*hp+30*attack+17500*chances+85*Math.max(0,assist/100-1)
+  +330*Math.max(0,1-100/Math.max(1,positive))
+  +170*(mods['驻场加成']||0)/100+110*(mods['连携加成']||0)/100+60*(mods['治疗效果']||0);
+ return Math.floor(2.71828**(Math.max(0,raw)**(1/6)))
+}
+function playerDetails(k){
+ const base=baseStats(k),pos=s.pos[k],effects=boardEffects(boards[s.board],s.pos,k,stats.total),mods={...effects};
+ const links=stats.rows.filter(row=>areas[row.i][3].some(j=>sq(pos).includes(j)));
+ for(const r of links){
+  const [names,scale,values]=cardAttributes[baseId(r.id)];
+  names.forEach((name,j)=>{
+   const key=name.replace(/值$/,'');
+   mods[key]=(mods[key]||0)+(scale[j]?stats.total:values[r.star-1][j])
+  })
+ }
+ const perStar=boards[s.board].name==='聚光灯'?2:1;
+ const bonus=perStar*stats.total;
+ const values=fields.map((name,j)=>{
+  const v=base?.[j]||0,m=mods[name]||0;
+  return j<2?(v+bonus*(j?15:1))*(1+m/100):v+m
+ });
+ return {base,links,mods,effects,values,power:base?estimatePower(values,mods):null}
+}
+function strategyNote(d){
+ if(s.pos.length!==3||!d.base)return '';
+ const type=boards[s.board].name;
+ if(type==='村好剑'){
+  const values=d.values.slice(4).map((v,j)=>fields[j+4]+' '+Math.round(v*1.25));
+  return '<div class="pnote">驻场克制时仅对应项生效 · '+values.join(' / ')+'</div>'
+ }
+ if(type==='合锋破阵'){
+  const team=s.pos.map((_,i)=>playerDetails(i));
+  if(!team.every(row=>row.base))return '<div class="pnote">填齐全队战斗属性可查看策略取值</div>';
+  const highest=j=>Math.round(Math.max(...team.map(row=>row.values[j])));
+  return '<div class="pnote">策略取值 · 会心 '+highest(4)+' / 破招 '+highest(6)+'</div>'
+ }
+ return ''
+}
+function panelHTML(k,d){
+ const [name,l,p,w]=s.roles[k],attrs=[w,l,p],{values,base,links,power}=d;
+ function row(label,num,plus,sym=''){
+  return '<div class="p-line"><span>'+sym+label+'</span><b>'+num+'</b><em>'+plus+'</em></div>'
+ }
+ const lines=fields.map((name,j)=>{
+  const delta=Math.round(values[j])-(base?.[j]||0);
+  const mark=j>=4?icon([3,2,4,1][j-4]):'';
+  return row(name,base?Math.round(values[j]):'—',base&&delta?'(+'+delta+')':'',mark)
+ });
+ return '<div class="ptop">'+esc(name)+' <small>估算</small></div><h4>养成属性</h4>'+
+ attrs.map((v,j)=>row(['意志','逻辑','感知'][j],grade(v),'('+v+')')).join('')+
+ '<h4>角色属性</h4>'+lines.slice(0,4).join('')+'<h4>对抗属性</h4>'+lines.slice(4).join('')+
+ (Object.keys(d.effects).length?'<div class="pnote">芯盒 · '+Object.entries(d.effects).map(([a,v])=>(a==='连携加成'?'援助增伤':a==='驻场加成'?'驻场增伤':a)+' +'+v+'%').join('、')+'</div>':'')+
+ strategyNote(d)+'<div class="power">综合战力 <b>'+(power??'—')+'</b></div><div class="pnote">'+
+ (base?'相邻心得卡 '+links.length+' 张 · 绿色为相对基础值的增量':'请点击「战斗属性」填写面板数值')+'</div>'
+}
+function editBase(k){
+ const v=baseStats(k);
+ modal('<h3>'+esc(s.roles[k][0])+' · 基础属性</h3><p>请填写角色当前未加成的面板数值。</p><div class="basegrid">'+fields.map((n,i)=>'<label>'+n+'<input type="number" id="base'+i+'" min="0" max="999999" value="'+(v?.[i]??'')+'"></label>').join('')+'</div><p class="attrnote" id="baseError">排布后只叠加芯盒与心得卡效果。</p><button onclick="saveBase('+k+',true)">清空数值</button><button class="primary" onclick="saveBase('+k+',false)">应用基础属性</button>')
+}
+function saveBase(k,reset){
+ const v=fields.map((_,i)=>$('base'+i).valueAsNumber);
+ if(!reset&&!v.every(x=>Number.isInteger(x)&&x>=0&&x<=999999)){$('baseError').textContent='请填写全部 8 个基础值，使用 0 至 999999 的整数。';return}
+ before();s.members[s.roles[k][0]].base=reset?null:v;
+ $('dialog').close();render()
+}
+function hideTip(){$('roleTip').hidden=true}
+function showTip(node){
+ if(!node||gesture||worker||action==='pin')return;
+ const k=s.pos.indexOf(+node.dataset.i);
+ if(k<0)return;
+ const tip=$('roleTip'),rect=node.getBoundingClientRect();
+ tip.innerHTML=panelHTML(k,playerDetails(k));tip.hidden=false;
+ const width=tip.offsetWidth,height=tip.offsetHeight;
+ const x=rect.right+width+18<innerWidth?rect.right+10:rect.left-width>10?rect.left-width-10:Math.max(8,Math.min(innerWidth-width-8,rect.left));
+ tip.style.left=x+'px';tip.style.top=Math.max(6,Math.min(innerHeight-height-6,rect.top+rect.height/2-height/2))+'px'
+}
+function bindPanel(){
+ const board=$('board');
+ board.addEventListener('pointerover',e=>{if(e.pointerType==='mouse')showTip(e.target.closest('.tile.role'))});
+ board.addEventListener('pointerout',e=>{if(e.pointerType==='mouse')hideTip()});
+ board.addEventListener('focusin',e=>{if(e.target.matches('.role:focus-visible'))showTip(e.target)});
+ board.addEventListener('focusout',hideTip);
+ document.addEventListener('pointerdown',hideTip,true);
+ window.addEventListener('scroll',hideTip,true);window.addEventListener('resize',hideTip);
+ board.addEventListener('click',e=>{
+  if(!matchMedia('(hover: none), (pointer: coarse)').matches||ignoreClick)return;
+  const btn=e.target.closest('.role');if(!btn||action!=='move')return;
+  const i=+btn.dataset.i;
+  if(i===selected)showTip(board.querySelector('[data-i="'+i+'"]'))
+ });
+}
