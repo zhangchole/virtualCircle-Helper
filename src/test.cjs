@@ -493,3 +493,31 @@ toggle(0,true,['A','C']);
 assert.equal(makeScorer(teamState)(teamState.grid,teamState.pos,true).logic,450);
 toggle(1,true,['A','B','C']);
 console.log('Remote traits and inline PvP lineup 3 → 2 → 1 → 2 → 3 passed')
+
+// Shop prices apply per copy, including cards in pinned positions.
+{
+ const st=sample(14002,[0],{2:93202,3:193202});
+ st.shop={budgeted:true,offers:{193202:true},pt:359};
+ st.must=[93202];
+ const run=()=>{let end;solve(st,d=>end=d);return end};
+ let end=run();assert(end.done);assert(end.g.includes(93202));assert(!end.g.includes(193202));
+ st.shop.pt=360;end=run();assert(end.g.includes(193202));
+ st.shop.prices=[0,60,120,420,1000];end=run();assert(!end.g.includes(193202));
+ st.shop.prices[3]=280;st.shop.pt=280;end=run();assert(end.g.includes(193202));
+ delete st.shop.prices;
+ st.pins=[3];st.shop.pt=300;assert.match(run().error,/360 PT/);
+ st.pins=[];delete st.pick[93202];st.grid[2]=0;
+ assert.match(run().error,/至少需要 360 PT/);
+ st.shop.pt=0;assert.match(run().error,/360 PT/);
+ st.shop.budgeted=false;assert(run().g.includes(193202));
+ st.shop.budgeted=true;st.must=[];assert(!run().g.some(Boolean));
+ st.deep=.06;st.shop.pt=360;st.must=[93202];
+ for(const id of [93302,93303,92301,92401,92104,92101,92303]){
+  st.pick[id]=1;st.shop.offers[id]=true
+ }
+ for(const objective of ['fit','stars']){
+  st.objective=objective;end=run();assert(end.done&&!end.exact);
+  assert.deepEqual(end.g.filter(Boolean),[193202])
+ }
+ console.log('Exact and timed searches enforce purchase budgets and mandatory traits')
+}

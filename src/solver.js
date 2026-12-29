@@ -54,6 +54,11 @@ function solve(s,report){
  const sets=roleSets(extra?full:s).filter(pos=>!extra||pos.flatMap(sq).filter(i=>!s.open[i]).length<=extra);
  const pool=Object.keys(s.pick).map(Number).filter(id=>!seed.includes(id)),free=size-4*s.n-pins.length;
  if(!sets.length)return report({error:'没有能容纳所有角色的 2×2 区域，请增加可解锁格数或减少上阵人数。'});
+ const shopping=!!s.shop?.budgeted,limitPT=shopping?s.shop.pt:0;
+ const costs=Object.fromEntries(Object.keys(s.pick).map(uid=>[uid,cardCost(s,uid)]));
+ const pinnedCost=layoutCost(s,seed);
+ if(shopping&&(!Number.isSafeInteger(limitPT)||limitPT<0))return report({error:'请先填写有效的 PT 总预算。'});
+ if(pinnedCost>limitPT)return report({error:'固定卡需要 '+pinnedCost+' PT，超过预算。请解除固定或调整预算。'});
  const k=Math.min(free,pool.length);
  const slots=(pos,open)=>{const used=pos.flatMap(sq);return cells.filter(i=>open[i]&&!seed[i]&&!used.includes(i))};
  // A mandatory trait needs one physical copy.
@@ -69,6 +74,10 @@ function solve(s,report){
  const missing=must.filter(id=>!pins.some(i=>baseId(seed[i])===id&&traitActive(id,special[i])));
  const blockedTraits=missing.filter(id=>!pool.some(uid=>baseId(uid)===id));
  if(blockedTraits.length)return fail(blockedTraits.map(id=>cards[id].name).join('、')+' 已全部固定在普通格，请解除固定或增加同名卡。');
+ const byCost=(a,b)=>costs[a]-costs[b];
+ const affordable=pool.slice().sort(byCost);
+ const minPT=missing.reduce((sum,id)=>sum+costs[affordable.find(uid=>baseId(uid)===id)],pinnedCost);
+ if(minPT>limitPT)return fail('固定卡及必激活特性至少需要 '+minPT+' PT，当前预算 '+limitPT+' PT。');
  function needSeats(pos,open){
   const used=pos.flatMap(sq);
   const seats=cells.filter(i=>special[i]&&open[i]&&!used.includes(i)&&!seed[i]);
@@ -113,7 +122,7 @@ function solve(s,report){
  // Copies with the same card and base stars are interchangeable during search.
  const buckets=new Map();
  for(const uid of pool){
-  const key=baseId(uid)+'/'+s.pick[uid];
+  const key=baseId(uid)+'/'+s.pick[uid]+'/'+costs[uid];
   if(!buckets.has(key))buckets.set(key,[]);
   buckets.get(key).push(uid)
  }
@@ -128,7 +137,7 @@ function solve(s,report){
    }
   }
  }
- const minimum=extra?0:k;
+ const minimum=shopping?missing.length:extra?0:k;
  let combos=0,choose=1;
  for(let i=0;i<=k;i++){
   if(i)choose=choose*(free-i+1)/i;
@@ -153,24 +162,25 @@ function solve(s,report){
   capacity=plans.length*perLayout;
   if(!plans.length)return report({error:'按当前开格次数无法连通角色位，请增加可解锁格数。'})
  }else if(extra)capacity=0;
- let backup,best=-1,bg,bp,n=0,rejected=0,then=performance.now(),bo,active=s.open,score=makeScorer(s);
+ let bestCost=Infinity,backup,best=-1,bg,bp,n=0,rejected=0,then=performance.now(),bo,active=s.open,score=makeScorer(s);
  function update(done=false){
   const now=performance.now();
   if(!bg||(!done&&now-then<200))return;
   then=now;report({g:bg,pos:bp,open:bo,backup,n,best,done,exact,capacity,elapsed:(now-start)/1000})
  }
  function trial(g,pos){
-  if(constrained&&!meetsTraits(s,g)){
+  const cost=shopping?layoutCost(s,g):0;
+  if(cost>limitPT||constrained&&!meetsTraits(s,g)){
    if((++rejected&2047)===0)update();
    return -Infinity
   }
   const v=score(g,pos);
-  if(v>best){best=v;bg=g.slice();bp=pos.slice();bo=active}
+  if(v>best||v===best&&cost<bestCost){bestCost=cost;best=v;bg=g.slice();bp=pos.slice();bo=active}
   if((++n&2047)===0)update();
   return v
  }
  // Keep an existing legal lineup as a baseline even while planning extra cells.
- if(valid(original)&&matchesInventory(s,s.grid)&&(extra||s.grid.filter(Boolean).length===k+pins.length)&&s.grid.every((id,i)=>!id||original.open[i]&&!s.pos.some(p=>sq(p).includes(i)))){
+ if(valid(original)&&matchesInventory(s,s.grid)&&(shopping||extra||s.grid.filter(Boolean).length===k+pins.length)&&s.grid.every((id,i)=>!id||original.open[i]&&!s.pos.some(p=>sq(p).includes(i)))){
   if(extra)active=regions(original.open,s.pos,size).next().value;
   if(active)trial(s.grid,s.pos);
   active=s.open
@@ -179,9 +189,10 @@ function solve(s,report){
  if(witness){
   active=witness.open;
   const seats=needSeats(witness.pos,active),g=seed.slice();
-  for(const id of missing)g[seats.pop()]=pool.find(uid=>baseId(uid)===id);
+  for(const id of missing)g[seats.pop()]=affordable.find(uid=>baseId(uid)===id);
   const rest=pool.filter(uid=>!g.includes(uid));
-  for(const i of slots(witness.pos,active))if(!g[i]&&rest.length)g[i]=rest.pop();
+  if(shopping)rest.sort(byCost).reverse();
+  for(const i of slots(witness.pos,active))if(!g[i]&&rest.length&&(!shopping||layoutCost(s,g)+costs[rest.at(-1)]<=limitPT))g[i]=rest.pop();
   trial(g,witness.pos);
   then=-Infinity;update()
  }
@@ -192,14 +203,16 @@ function solve(s,report){
    if(constrained&&!needSeats(pos,open))continue;
    const spots=slots(pos,open),g=seed.slice();
    const used=groups.map(()=>0);
-   function place(first,left){
+   function place(first,left,spent=pinnedCost){
     if(!left){trial(g,pos);return}
     for(let i=first;i<=spots.length-left;i++){
      const cell=spots[i];
      for(let j=0;j<groups.length;j++){
       if(used[j]===groups[j].length)continue;
+      const cost=costs[groups[j][0]];
+      if(spent+cost>limitPT)continue;
       g[cell]=groups[j][used[j]++];
-      place(i+1,left-1);
+      place(i+1,left-1,spent+cost);
       used[j]--;g[cell]=0
      }
     }
@@ -294,20 +307,28 @@ function solve(s,report){
    const order=shuffle(pool.slice());
    if(constrained){
     shuffle(seats);
-    for(const id of missing)g[seats.pop()]=order.find(uid=>baseId(uid)===id)
+    for(const id of missing)g[seats.pop()]=(shopping?affordable:order).find(uid=>baseId(uid)===id)
    }
    if(parent){
     const remove=mode===1?3+rand(4):rand(3);
-    for(const j of spots.slice(remove))if(!g[j]&&parent.g[j]&&!g.includes(parent.g[j]))g[j]=parent.g[j];
+    for(const j of spots.slice(remove))if(!g[j]&&parent.g[j]&&!g.includes(parent.g[j])&&(!shopping||layoutCost(s,g)+costs[parent.g[j]]<=limitPT))g[j]=parent.g[j];
    }
-   const rest=order.filter(id=>!g.includes(id));
+   let rest=order.filter(id=>!g.includes(id));
+   if(shopping){
+    let left=limitPT-layoutCost(s,g);
+    for(const i of spots)if(!g[i]){
+     const j=rest.findIndex(uid=>costs[uid]<=left);
+     if(j<0)break;
+     g[i]=rest.splice(j,1)[0];left-=costs[g[i]]
+    }
+   }
    let count=g.filter(Boolean).length-pins.length;
-   for(const j of spots)if(!g[j]&&count<k){g[j]=rest.pop();count++}
+   if(!shopping)for(const j of spots)if(!g[j]&&count<k){g[j]=rest.pop();count++}
    const occupied=spots.filter(i=>g[i]);
    let value=visit(g,pos);
-   const steps=k?60+18*k:0;
+   const steps=occupied.length?60+18*occupied.length:0;
    for(let t=0;t<steps;t++){
-    const ai=rand(k),i=occupied[ai],outside=rest.length&&Math.random()<.32,j=outside?rand(rest.length):spots[rand(spots.length)];
+    const ai=rand(occupied.length),i=occupied[ai],outside=rest.length&&Math.random()<.32,j=outside?rand(rest.length):spots[rand(spots.length)];
     if(!outside&&j===i)continue;
     const old=g[i],target=outside?rest[j]:g[j];
     g[i]=target;if(!outside)g[j]=old;
@@ -353,7 +374,7 @@ function solve(s,report){
     active=base.open
    }
    // Some cards benefit from empty neighbors. Keep pins, try omitting other copies.
-   if(extra){
+   if(extra||shopping){
     let v=score(g,pos);
     for(const i of shuffle(occupied)){
      const id=g[i];g[i]=0;

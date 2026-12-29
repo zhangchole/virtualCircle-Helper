@@ -54,6 +54,20 @@ function check(x){
  const num=(n,max)=>Number.isInteger(n)&&n>=0&&n<=max;
  if(!Object.hasOwn(boards,x.board)||!Number.isInteger(x.board)||!num(x.n,boards[x.board].max)||x.n<0||!['3','15','60','all'].includes(x.deep)||typeof x.fixed!=='boolean'||!Array.isArray(x.roles)||x.roles.length!==x.n||!x.roles.every(r=>Array.isArray(r)&&r.length===4&&typeof r[0]==='string'&&r[0].length<=8&&r.slice(1).every(n=>num(n,9999))))throw Error();
  if(!Array.isArray(x.open)||x.open.length!==36||!x.open.every(b=>typeof b==='boolean')||!Array.isArray(x.grid)||x.grid.length!==36||!Array.isArray(x.pos)||x.pos.length&&(x.pos.length>x.n||!valid({...x,n:x.pos.length}))||!x.pick||Array.isArray(x.pick)||typeof x.pick!=='object'||!Object.keys(x.pick).every(id=>Number.isSafeInteger(+id)&&+id>0&&String(+id)===id&&Object.hasOwn(cards,baseId(id))&&num(x.pick[id],9)&&x.pick[id]>0))throw Error();
+ if(x.shop){
+  const {mode,offers,pt,prices,levels}=x.shop;
+  const budgeted=x.shop.budgeted??(mode===1||mode===2);
+  if(prices!==undefined&&(!Array.isArray(prices)||prices.length!==5||!prices.every(v=>num(v,999999))))throw Error();
+  if(typeof budgeted!=='boolean'||!(pt===null&&!budgeted||num(pt,Number.MAX_SAFE_INTEGER)))throw Error();
+  // Restore previously hidden copies, including their individual levels.
+  for(const uid of Object.keys(offers)){
+   if(!Number.isSafeInteger(+uid)||+uid<=0||String(+uid)!==uid||!cards[baseId(uid)])throw Error();
+   x.pick[uid]??=levels?.[uid]||1;
+   if(!num(x.pick[uid],9)||!x.pick[uid])throw Error();
+   offers[uid]=true
+  }
+  x.shop={budgeted,offers,pt,prices}
+ }
  const ids=x.grid.filter(Boolean);
  if(new Set(ids).size!==ids.length||!x.grid.every((v,i)=>v===0||Number.isInteger(v)&&x.pick[v]&&x.open[i]&&!x.pos.flatMap(sq).includes(i)))throw Error();
  return x
@@ -183,7 +197,8 @@ function stylePicker(name,k,m){
   const attr=['无','任意'].includes(style.attr)?'属性不限':style.attr;
   return '<option value="'+style.id+'" '+(m.styleId===style.id?'selected':'')+'>'+style.name+' · '+style.slot+' · '+attr+'</option>'
  });
- return '<label class="stylePicker" title="角色收益优先时参考所选风格，总星数优先时仅供查看">战斗风格<select aria-label="'+esc(name)+'战斗风格" onchange="changeStyle('+k+',+this.value)"><option value="0">未选择</option>'+options.join('')+'</select></label>'
+ const current=memberStyle(name,m)?.name||'未选择';
+ return '<label class="stylePicker">战斗风格：<span class="styleField"><span class="styleName" aria-hidden="true">'+esc(current)+'</span><select aria-label="'+esc(name)+'战斗风格" onchange="changeStyle('+k+',+this.value)"><option value="0">未选择</option>'+options.join('')+'</select></span></label>'
 }
 // Keep checkboxes and editors in the original order when someone sits out.
 function teamNames(){
@@ -285,6 +300,7 @@ function fitSummary(team){
  (team.some(p=>!p.known)?'未填战斗属性的角色仅在评分时参考攻击 100、抗压 1500、对抗各 100。':'')+'</p></details>'
 }
 function draw(){
+ shopBill();
  hideTip();
  $('board').classList.toggle('moving',action==='move');
  stats=makeScorer(s)(s.grid,s.pos,true);
@@ -296,6 +312,7 @@ function draw(){
  $('mustChoose').setAttribute('aria-pressed',String(marking));
  $('mustChoose').textContent=marking?'完成 · '+required.length:required.length?'必激活 '+(required.length-missing.length)+'/'+required.length:'必激活特性';
  $('mustChoose').classList.toggle('pending',missing.length>0);
+ $('requiredNames').innerHTML=required.map(id=>'<span class="'+(missing.includes(id)?'needed':'covered')+'">'+(missing.includes(id)?'待激活 · ':'✓ ')+esc(cards[id].name)+'</span>').join('');
  $('mustChoose').title=marking?'完成多选，返回备选栏':missing.length?'未激活：'+missing.map(id=>cards[id].name).join('、'):'选择必须激活的心得卡特性';
  $('undo').disabled=!historyStack.length;
  if(document.activeElement!==$('teamSense'))showTeamSense();
@@ -324,7 +341,7 @@ function draw(){
    const badge=sp?boardBadge(id):'';
    style+=color(c);title+=copyLabel(id)+' · 等级 '+s.pick[id]+' · '+c.desc;
    const family=copies(baseId(id));
-   inner=badge+(family.length>1?'<small class="copybadge">#'+(family.indexOf(id)+1)+'</small>':'')+cardIcon(id)+'<span class="title">'+c.name+'</span><div class="score">'+stats.rows.find(t=>t.i===i).score+'</div>'+(sp?flag:'')
+   inner=(s.shop?.budgeted&&s.shop.offers[id]?'<span class="buyMark">'+(cardCost(s,id)?'购':'免')+'</span>':'')+badge+(family.length>1?'<small class="copybadge">#'+(family.indexOf(id)+1)+'</small>':'')+cardIcon(id)+'<span class="title">'+c.name+'</span><div class="score">'+stats.rows.find(t=>t.i===i).score+'</div>'+(sp?flag:'')
   }else title+=shut?'未解锁':'空格';
   let reach='';
   if(shut&&canUnlock(s.open,i)){
@@ -366,6 +383,7 @@ function toggleGuard(){
 }
 // Check the full proposed board, including any displaced cards, before saving undo.
 function manualLayout(grid,pos=s.pos,focus=-1){
+ if(s.shop?.budgeted&&layoutCost(s,grid)>Math.max(s.shop.pt,layoutCost(s,s.grid)))return toast('本次摆放超出 PT 预算，请调整总预算');
  const missing=(s.must||[]).filter(id=>!meetsTraits({...s,must:[id]},grid));
  // An incomplete board must still be buildable one card at a time.
  const violated=missing.filter(id=>grid.some((uid,i)=>uid!==s.grid[i]&&
@@ -501,7 +519,7 @@ function dragMove(e){
  const under=document.elementFromPoint(e.clientX,e.clientY);
  const hit=under?.closest('.tile.role');
  if(!d.role&&d.from>=0){
-  const area=under?.closest('#cardHelp')||($('only').checked?under?.closest('#catalog'):null);
+  const area=under?.closest('#cardHelp')||under?.closest('#catalog');
   const copy=area&&under.closest('[data-copy]');
   const drop=copy||area;
   if(drop!==d.dropNode){
@@ -528,7 +546,7 @@ function finishGesture(e){
  if(d.dropNode){
   if(!s.grid[d.from]||s.pins.includes(d.from))return;
   if(d.swapUid)return placeReserve(d.swapUid,d.from);
-  if(removeAt(d.from)&&!$('only').checked)showPicks();
+  removeAt(d.from);
   return
  }
  if(d.to<0)return;
@@ -567,11 +585,9 @@ $('types').addEventListener('click',event=>{
  const button=event.target.closest('button[data-tag]');
  if(!button)return;
  cardFilter=Number(button.dataset.tag);
- library();
- $('catalog').scrollTop=0;
+ drawPicker(true)
 });
 function showPicks(){
- $('only').checked=true;$('quality').value='0';$('search').value='';cardFilter=0;
  library();$('catalog').scrollTop=0
 }
 let marking=false;
@@ -591,117 +607,212 @@ function markTrait(id){
 function boardBadge(uid){
  return s.must?.includes(baseId(uid))?'<span class="boardMust" aria-label="必激活">必</span>':''
 }
-function levelSelect(uid){
- const label=esc(copyLabel(uid));
- return `<select title="心得卡等级" aria-label="${label}等级" onchange="setStars(${uid},this.value)">${Array.from({length:9},(_,i)=>'<option value="'+(i+1)+'" '+(s.pick[uid]===i+1?'selected':'')+'>等级 '+(i+1)+'</option>').join('')}</select>`
+function levelSelect(uid,id=baseId(uid)){
+ const label=esc(uid?copyLabel(uid):cards[id].name);
+ const lv=uid?s.pick[uid]||1:pickerLevels[id]||1;
+ const change=uid?'setStars('+uid+',this.value)':'pickerLevels['+id+']=+this.value';
+ return `<select title="心得卡等级" aria-label="${label}等级" onchange="${change}">${Array.from({length:9},(_,i)=>'<option value="'+(i+1)+'" '+(lv===i+1?'selected':'')+'>等级 '+(i+1)+'</option>').join('')}</select>`
 }
-function cardSquare(id,uid,count){
- const c=cards[id],at=uid?s.grid.indexOf(uid):-1,marked=s.must?.includes(id);
+function cardSquare(id,uid,inPicker=false){
+ const c=cards[id],at=uid?s.grid.indexOf(uid):-1,marked=!inPicker&&s.must?.includes(id);
  const name=uid?copyLabel(uid):c.name;
- const label=esc(name),title=esc(c.name+' · '+tags[c.tag]+' · '+ranks[c.rank]+'卡　'+c.desc);
+ const label=esc(name),title=esc(c.name+' · '+tags[c.tag]+' · '+ranks[c.rank]+'卡　'+c.desc+(c.battle?'　战斗特性：'+traitText(id):''));
  const face=cardIcon(id)+'<span class="faceName">'+c.name+'</span>';
- const badge=marked?'<span class="mustBadge">必</span>':'';
- const head='<span class="cardTop">'+badge+'</span>';
+ const badge=uid&&marked?'<span class="mustBadge">必</span>':'';
+ const head='<span class="cardTop">'+badge+(s.shop?.offers[uid]?'<small class="priceTag">'+priceLabel(uid,s.shop)+'</small>':!uid&&charge?'<small class="priceTag">'+offerPrice(id,s.shop)+' PT'+'</small>':'')+'</span>';
  const wrap='<div class="squareCard'+(marked?' requiredCard':'')+(uid&&pending===uid?' readyCard':'')+'" style="'+color(c)+'" data-card="'+id+'"'+(uid?' data-copy="'+uid+'"':'')+'>';
- if(marking){
+ if(uid&&inPicker){
+  const locked=at>=0&&s.pins.includes(at);
+  return wrap+`<div class="squareFace" title="${title}">${head}${face}</div>
+   <button class="removeCopy" aria-label="移除${label}" title="${locked?'请先解除固定位置':'移除这张卡'}" ${locked?'disabled':''} onclick="discard(${uid})">×</button><div class="stockBar">${levelSelect(uid)}</div></div>`
+ }
+ if(uid&&marking){
   return wrap+`<button class="squareFace traitFace" aria-label="${label} 必激活" aria-pressed="${!!marked}" ${c.battle?'':'disabled'} title="${c.battle?esc(traitText(id)):'无战斗特性'}" onclick="markTrait(${id})">${head}${face}<span class="levelBar">${c.battle?'等级 '+s.pick[uid]+(at<0?'':' · '+xy(at)):'无特性'}</span></button></div>`
  }
  if(!uid){
-  return wrap+`<button class="squareFace" title="${title}" onclick="info(${id})">${head}${face}</button>
-   <div class="stockBar"><button aria-label="减少${label}" onclick="less(${id})" ${count?'':'disabled'}>−</button><b>×${count}</b><button aria-label="增加${label}" onclick="pick(${id})">＋</button></div></div>`
+  return wrap+`<button class="squareFace" draggable="true" data-add="${id}" title="${title}" aria-label="添加${label}" onclick="addToStock(${id})">${head}${face}</button>
+   <div class="stockBar">${levelSelect(0,id)}</div></div>`
  }
  return wrap+`<button class="squareFace grip" data-grip="${uid}" title="${title}" aria-label="摆放${label} 等级 ${s.pick[uid]}">${head}${face}</button>
   <button class="removeCopy" aria-label="移除${label}" title="从库存移除此张" onclick="discard(${uid})">×</button><div class="stockBar">${levelSelect(uid)}</div></div>`
 }
+// Keep insertion order independently of numeric copy IDs and shop eligibility.
+function stockOrder(){
+ const all=new Set(Object.keys(s.pick).map(Number));
+ const kept=Array.isArray(s.stockOrder)?s.stockOrder.filter(uid=>all.delete(uid)):[];
+ return [...kept,...all]
+}
 function library(){
  if(marking&&!Object.keys(s.pick).some(uid=>cards[baseId(uid)].battle))marking=false;
- const inventory=new Map();
- for(const key of Object.keys(s.pick)){
-  const id=baseId(key);
-  if(!inventory.has(id))inventory.set(id,[]);
-  inventory.get(id).push(+key)
- }
- $('types').innerHTML=tags.map((n,k)=>`<button type="button" data-tag="${k}" aria-pressed="${cardFilter===k}" class="${cardFilter===k?'on':''}">${n}</button>`).join('');
- $('selected').textContent=inventory.size+' 种 · '+Object.keys(s.pick).length+' 张';
- const q=$('search').value.trim(),rank=+$('quality').value;
- const ids=Object.keys(cards).map(Number).filter(i=>{
-  const c=cards[i];return (!cardFilter||c.tag===cardFilter)&&(!rank||c.rank===rank)&&(!$('only').checked||inventory.has(i))&&c.name.includes(q)
- }).sort((i,j)=>cards[j].rank-cards[i].rank||i-j);
- const reserve=$('only').checked,visible=new Set(ids);
- const available=uid=>marking||!s.grid.includes(uid);
- const remaining=Object.keys(s.pick).map(Number).filter(uid=>!s.grid.includes(uid)).length;
- $('reserveLabel').textContent=marking?'全部持有':'备选栏 '+remaining;
- $('only').disabled=marking;
- $('cardHelp').textContent=marking?'点卡切换必激活 · 同名任选一张生效 · 坐标表示已上场':reserve?'拖到卡上互换 · 拖回此处撤下':'点卡查看详情 · ＋ 加入备选栏 · − 优先移除备选';
- const hidden=[...inventory].filter(([id])=>!visible.has(id)).flatMap(([,uids])=>uids.filter(available));
- const notice=$('hiddenPicks');
- notice.hidden=!hidden.length;
- if(hidden.length){
-  notice.querySelector('span').textContent='筛选隐藏了 '+hidden.length+' 张持有卡';
-  notice.title=hidden.map(copyLabel).join('、')
- }
+ const order=s.stockOrder=stockOrder();
+ const active=order;
+ $('selected').textContent=new Set(active.map(baseId)).size+' 种 · '+active.length+' 张';
+ const remaining=Object.keys(s.pick).length-s.grid.filter(Boolean).length;
+ $('reserveLabel').innerHTML=marking?'<b>全部可选卡</b>':'<b>备选 '+remaining+'</b><span>已上场 '+s.grid.filter(Boolean).length+'</span>';
+ $('cardHelp').textContent=marking?'点卡切换必激活 · 同名任选一张生效':'拖入棋盘上场或换卡 · 拖回库存撤下';
  const catalog=$('catalog'),scroll=catalog.scrollTop;
- const html=ids.map(id=>{
-  const items=inventory.get(id)||[];
-  return reserve?items.filter(available).map(uid=>cardSquare(id,uid,items.length)).join(''):cardSquare(id,0,items.length)
- }).join('');
- catalog.innerHTML=html||'<p class="stockEmpty">'+(reserve&&!marking&&!remaining?(inventory.size?'全部心得卡已上场':'还没有心得卡')+'<br><button onclick="browseCards()">返回卡库添加</button>':'没有匹配的卡片')+'</p>';
+ const html=active.filter(uid=>marking||!s.grid.includes(uid)).map(uid=>cardSquare(baseId(uid),uid)).join('');
+ catalog.innerHTML=(html||'<p class="stockEmpty">'+(active.length?'全部心得卡已上场':'点击上方「添加心得卡」或识别截图')+'</p>');
  catalog.scrollTop=scroll
 }
+let charge=false,qualityFilter=0,pickerLevels={},dragCard=0;
 function browseCards(){
- marking=false;pending=0;$('only').checked=false;
- library();$('catalog').scrollTop=0;draw()
+ stop();pending=0;cardFilter=0;
+ qualityFilter=0;$('search').value='';
+ pickerLevels={};setCharge(false);$('picker').showModal();$('pickerList').scrollTop=0
 }
-$('only').onchange=()=>{pending=0;if($('only').checked){showPicks();draw()}else browseCards()}
-for(const id of ['quality','search'])$(id).oninput=()=>{library();$('catalog').scrollTop=0}
-function setStars(uid,v){before();s.pick[uid]=Number(v);library();draw()}
+function setCharge(paid){
+ charge=paid;
+ $('charge').querySelectorAll('button').forEach((el,i)=>{
+  el.classList.toggle('on',i===+paid);el.setAttribute('aria-pressed',String(i===+paid))
+ });
+ $('priceFields').hidden=!paid;
+ if(paid)renderPrices();
+ drawPicker()
+}
+function renderPrices(){
+ const prices=s.shop?.prices||ptPrices;
+ $('priceFields').innerHTML='<b>单价 / PT</b>'+['绿','蓝','紫','金'].map((name,i)=>'<label>'+name+'<input type="number" min="0" max="999999" value="'+prices[i+1]+'" onchange="editPrice('+(i+1)+',this)"></label>').join('')+'<button onclick="editPrice(0)">恢复默认</button>'
+}
+function editPrice(rank,el){
+ const prices=rank?[...(s.shop?.prices||ptPrices)]:[...ptPrices];
+ try{
+  if(rank){
+   if(el.value===''||!Number.isInteger(+el.value)||+el.value<0||+el.value>999999)throw Error('价格应为 0 到 999999 的整数');
+   prices[rank]=+el.value
+  }
+  updatePricing(s.shop?.pt??null,prices);
+  if(!rank)renderPrices();
+  drawPicker();
+  if(s.shop.budgeted&&layoutCost(s,s.grid)>s.shop.pt)$('pickerHint').textContent='已更新单价，当前排布超出预算。';
+ }catch(e){if(el)el.value=(s.shop?.prices||ptPrices)[rank];$('pickerHint').textContent=e.message}
+}
+function drawPicker(reset=false){
+ $('types').innerHTML=tags.map((n,k)=>`<button type="button" data-tag="${k}" aria-pressed="${cardFilter===k}" class="${cardFilter===k?'on':''}">${n}</button>`).join('');
+ $('quality').innerHTML=[0,4,3,2,1].map(i=>'<button data-quality="'+i+'" aria-pressed="'+(qualityFilter===i)+'">'+(i?ranks[i]+'色':'全部')+'</button>').join('');
+ const q=$('search').value.trim(),rank=qualityFilter;
+ const ids=Object.keys(cards).map(Number).filter(id=>{
+  const c=cards[id];return (!cardFilter||c.tag===cardFilter)&&(!rank||c.rank===rank)&&c.name.includes(q)
+ }).sort((a,b)=>cards[b].rank-cards[a].rank||a-b);
+ const list=$('pickerList'),scroll=list.scrollTop;
+ list.innerHTML=ids.map(id=>cardSquare(id,0)).join('')||'<p class="stockEmpty">没有匹配的卡片</p>';
+ list.scrollTop=reset?0:scroll;
+ drawStock()
+}
+function drawStock(added=0,append=true){
+ const ids=stockOrder();
+ const list=$('stockList'),scroll=list.scrollTop,left=list.scrollLeft;
+ const paid=ids.filter(id=>cardCost(s,id)>0).length;
+ $('pickerCount').textContent='免费 '+(ids.length-paid)+' · 收费 '+paid;
+ list.innerHTML=ids.map(uid=>cardSquare(baseId(uid),uid,true)).join('')||'<p class="stockEmpty">点击左侧卡面<br>或拖到这里</p>';
+ list.scrollTop=added&&append?list.scrollHeight:scroll;
+ list.scrollLeft=added&&append?list.scrollWidth:left;
+ if(added&&!append)list.querySelector('[data-copy="'+added+'"]')?.scrollIntoView?.({block:'nearest',inline:'nearest'});
+ $('pickerHint').textContent=(added?'已添加 '+cards[baseId(added)].name+' · 等级 '+s.pick[added]+'　':'')+
+  (charge&&!s.shop?.budgeted?'当前不考虑预算，所有卡均免费参与。开启预算后按标价计算。':'点击追加到末尾，拖入库存可插到指定位置。')
+}
+function addToStock(id,index=null){
+ if(!cards[id])return;
+ const level=pickerLevels[id]||1;
+ const uid=pick(id,level,charge,index);
+ drawStock(uid,index===null)
+}
+$('quality').onclick=e=>{
+ const btn=e.target.closest('[data-quality]');
+ if(btn){qualityFilter=+btn.dataset.quality;drawPicker(true)}
+};
+$('search').oninput=()=>drawPicker(true);
+const stockZone=$('pickerStock');
+$('pickerList').ondragstart=e=>{
+ const button=e.target.closest('[data-add]');
+ if(!button)return;
+ dragCard=+button.dataset.add;
+ e.dataTransfer.effectAllowed='copy';
+ e.dataTransfer.setData('text/plain',cards[dragCard].name)
+};
+// Select the nearest row, then the gap before or after the nearest card.
+function stockGap(x,y){
+ const nodes=Array.from($('stockList').querySelectorAll('[data-copy]'));
+ if(!nodes.length||!Number.isFinite(x)||!Number.isFinite(y))return null;
+ const rects=nodes.map(node=>node.getBoundingClientRect());
+ let nearest=0,best=Infinity;
+ for(const [i,r] of rects.entries()){
+  const distance=Math.abs(y-(r.top+r.bottom)/2);
+  if(distance<best){nearest=i;best=distance}
+ }
+ const top=rects[nearest].top;
+ let end=nearest;
+ for(let i=nearest;i<rects.length&&Math.abs(rects[i].top-top)<1;i++){
+  const r=rects[i];end=i;
+  if(y<=r.bottom+5&&x<(r.left+r.right)/2)return {node:nodes[i],index:i,side:'before'}
+ }
+ return {node:nodes[end],index:end+1,side:'after'}
+}
+let gapMarker;
+function clearStockGap(){
+ gapMarker?.removeAttribute('data-gap');gapMarker=null;
+ stockZone.classList.remove('receiving')
+}
+function endStockDrag(){dragCard=0;clearStockGap()}
+$('pickerList').ondragend=endStockDrag;
+stockZone.ondragover=e=>{
+ if(!dragCard)return;
+ e.preventDefault();e.dataTransfer.dropEffect='copy';
+ const gap=stockGap(e.clientX,e.clientY);
+ clearStockGap();stockZone.classList.add('receiving');
+ if(gap){gapMarker=gap.node;gapMarker.setAttribute('data-gap',gap.side)}
+};
+stockZone.ondragleave=e=>{if(!stockZone.contains(e.relatedTarget))clearStockGap()};
+stockZone.ondrop=e=>{
+ if(!dragCard)return;
+ e.preventDefault();const id=dragCard,gap=stockGap(e.clientX,e.clientY);endStockDrag();addToStock(id,gap?.index??null)
+};
+$('picker').onclose=endStockDrag;
+function setStars(uid,v){
+ before();
+ if(s.pick[uid])s.pick[uid]=Number(v);
+
+ library();draw()
+}
 function discard(uid){
  if(s.pins.includes(s.grid.indexOf(uid)))return pinWarning();
- before();delete s.pick[uid];if(!copies(baseId(uid)).length)s.must=s.must?.filter(id=>id!==baseId(uid));s.grid=s.grid.map(x=>x===uid?0:x);
- draw();library()
+ before();s.stockOrder=stockOrder().filter(id=>id!==uid);delete s.pick[uid];if(s.shop){delete s.shop.offers[uid];}if(!copies(baseId(uid)).length)s.must=s.must?.filter(id=>id!==baseId(uid));s.grid=s.grid.map(x=>x===uid?0:x);
+ draw();library();if($('picker').open)drawStock()
 }
-function less(id){
- const list=copies(id).reverse();
- discard(list.find(uid=>!s.grid.includes(uid))||list.find(uid=>!s.pins.includes(s.grid.indexOf(uid)))||list[0])
-}
-function pick(id){
+function pick(id,level=1,paid=false,index=null){
  before();let uid=id;
- while(s.pick[uid])uid+=100000;
- s.pick[uid]=1;
- draw();library()
+ while(s.pick[uid]||s.shop?.offers[uid])uid+=100000;
+ s.stockOrder=stockOrder();
+ s.stockOrder.splice(index??s.stockOrder.length,0,uid);
+ if(paid){
+  s.shop??={budgeted:false,pt:null,offers:{}};
+  s.shop.offers[uid]=true
+ }
+ s.pick[uid]=level;
+ draw();library();return uid
 }
-function clearPool(){if(s.pins.length)return toast('请先在「固定位置」中全部解除，再清空卡库');before();s.pick={};s.must=[];s.grid.fill(0);marking=false;$('only').checked=false;library();draw()}
+function clearPool(){if(s.pins.length)return toast('请先在「固定位置」中全部解除，再清空卡库');before();s.pick={};s.stockOrder=[];if(s.shop){s.shop.offers={};s.shop.levels={}}s.must=[];s.grid.fill(0);marking=false;library();draw()}
 function modal(html){$('content').innerHTML=html;$('dialog').showModal()}
 function statValue(name,scales,v){
  if(scales)return valid(s)?'+'+stats.total:'总星数';
  return '+'+v+(['协同','积极'].includes(name)?' 点':'%')
 }
-function attrTable(id){
- const [names,scales,levels]=cardAttributes[id];
- const active=new Set(copies(id).map(uid=>s.pick[uid]));
- return '<h4>相邻角色加成 · 每人每张</h4><p class="attrnote">对抗属性按芯盒总星数 × 1 计算，当前'+(valid(s)?stats.total+' 星':'布局未完成')+'。按默认倍率 1 估算，不含战斗特性。高亮行为已选副本的等级。</p>'+
- '<table class="attrtable"><thead><tr><th>等级</th>'+names.map(name=>'<th>'+name+'</th>').join('')+'</tr></thead><tbody>'+
- levels.map((row,i)=>'<tr class="'+(active.has(i+1)?'owned':'')+'"><td>'+(i+1)+'</td>'+row.map((v,j)=>'<td>'+statValue(names[j],scales[j],v)+'</td>').join('')+'</tr>').join('')+
- '</tbody></table>'+ (names.some(n=>['协同','积极'].includes(n))?'<p class="attrnote">协同、积极按 IntPercent 显示为配置值 × 100，面板取整待实测。</p>':'')
-}
 function adjacentStats(row){
  const [names,scales,levels]=cardAttributes[baseId(row.id)];
  const targets=s.pos.map((p,k)=>areas[row.i][3].some(j=>sq(p).includes(j))?esc(s.roles[k][0]):'').filter(Boolean);
- return '<div class="attrnote">'+(targets.length?'相邻角色 '+targets.join('、')+' 各获得：'+levels[row.star-1].map((v,j)=>names[j]+statValue(names[j],scales[j],v)).join('，')+'（倍率 1）':'没有相邻角色，此卡不直接提供角色属性。')+' <button onclick="info('+baseId(row.id)+')">各星属性</button></div>'
+ return '<div class="attrnote">'+(targets.length?'相邻角色 '+targets.join('、')+' 各获得：'+levels[row.star-1].map((v,j)=>names[j]+statValue(names[j],scales[j],v)).join('，')+'（倍率 1）':'没有相邻角色，此卡不直接提供角色属性。')+'</div>'
 }
 function traitText(id){
  const entry=traitTable[id];
  if(!entry)return '无独立战斗特性';
+ // Inventory tooltips can render before the first board score on reload.
+ const logic=teamLogic(s);
  const [template,...tiers]=entry;
  return esc(template.replace(/\{(\d+)\}/g,(_,j)=>{
-  const value=normalParam(id,j,stats.logic);
+  const value=normalParam(id,j,logic);
   if(value==null)return tiers[j]?.[0]??'待核实';
   return +value.toFixed(3)+(tiers[j][0].endsWith('%')?'%':'')
  }))
-}
-function info(id){
- const c=cards[id];
- modal('<h3 class="card-heading" style="'+color(c)+'"><span class="icon">'+cardIcon(id)+'</span>'+c.name+'</h3>'+tags[c.tag]+' · '+ranks[c.rank]+'卡 · 上限 '+(10+c.rank*5)+'★　#'+id+'<h4>摆放加成</h4>'+c.desc+attrTable(id)+'<h4>战斗特性 · 芯盒逻辑 '+stats.logic+'</h4>'+traitText(id)+'<p>普通效果按相邻逻辑档插值估算，未计策略胜利强化。</p><button class="primary" onclick="$(\'dialog\').close();pick('+id+')">'+(copies(id).length?'再增加一张':'加入候选')+'</button>')
 }
 // History stores layouts only. Recompute scores and validate against today's constraints.
 const archiveKey='virtualring.layouts.v1';
@@ -717,10 +828,10 @@ function layoutContext(state){
   return [row,member?.styleId,member?.base]
  });
  const sense=teamPerception(state);
- return {base,size,group:JSON.stringify([state.board,team,sense,state.pick,base.open.map(Number).join(''),size])}
+ return {base,size,group:JSON.stringify([state.board,team,sense,state.pick,base.open.map(Number).join(''),size,...(state.shop?.budgeted?[state.shop]:[])])}
 }
 function layoutId(state){
- return JSON.stringify([state.pos,state.open.map(Number).join(''),state.grid.map(id=>id?[baseId(id),state.pick[id]]:0)])
+ return JSON.stringify([state.pos,state.open.map(Number).join(''),state.grid.map(id=>id?[baseId(id),state.pick[id],...(state.shop?.budgeted?[state.shop.offers[id]||0]:[])]:0)])
 }
 function restoreCandidate(state,entry,ctx){
  if(entry.group!==ctx.group||!['fit','stars'].includes(entry.mode))return;
@@ -833,7 +944,7 @@ function startNewRound(){
  s=startBoard({grid:cells.map(()=>0),deep:s.deep,objective:s.objective,pick:{},roles:[],members:{},n:0},s.board);
  archive=[];volatileArchive=false;
  try{localStorage.removeItem(archiveKey);localStorage.removeItem(key)}catch{volatileArchive=true}
- marking=false;$('only').checked=false;$('quality').value='0';$('search').value='';$('progress').textContent='';
+ marking=false;qualityFilter=0;$('search').value='';$('progress').textContent='';
  $('dialog').close();render();$('catalog').scrollTop=0;
  toast(volatileArchive?'新一局已开始，浏览器存储清理失败':'新一局已开始')
 }
@@ -883,9 +994,20 @@ document.addEventListener('keydown',e=>{if(e.key==='Escape'){cancelGesture();pen
 bindPanel();
 render();
 modal(`<section class="start-notice">
- <h3>选择自动排布目标</h3>
- <label><input type="radio" name="goal" value="fit" ${s.objective==='fit'?'checked':''} onchange="chooseObjective(this.value)"><span><strong>角色收益优先</strong>结合战斗风格、贴身属性和心得卡特性选位置，可能少拿几颗星。未选风格时均衡评分，未填战斗属性时用参考值。</span></label>
- <label><input type="radio" name="goal" value="stars" ${s.objective==='stars'?'checked':''} onchange="chooseObjective(this.value)"><span><strong>总星数优先</strong>优先争取更多星数，同星时再比较特性种类和相邻关系。适合冲星，不考虑角色风格。</span></label>
- <p>选择会自动保存，也能在「自动排布」旁切换。两种算法都不模拟完整战斗，推荐结果不代表胜率。</p>
+ <h3>自动排布设置</h3>
+ <section aria-labelledby="goalHeading">
+  <h4 id="goalHeading"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1"/></svg>排布目标</h4>
+  <div class="goalChoices">
+   <label><input type="radio" name="goal" value="fit" ${s.objective==='fit'?'checked':''} onchange="chooseObjective(this.value)"><strong>角色收益优先</strong><span>优先匹配战斗风格、相邻属性加成和心得卡特性，总星数可能稍低。</span></label>
+   <label><input type="radio" name="goal" value="stars" ${s.objective==='stars'?'checked':''} onchange="chooseObjective(this.value)"><strong>总星数优先</strong><span>优先提高总星数，同星时比较特性种类和相邻关系，不考虑角色风格。</span></label>
+  </div>
+  <p>角色收益模式下，未选风格时均衡评分，未填属性时使用参考值。</p>
+ </section>
+ <section aria-labelledby="shopHeading">
+  <h4 id="shopHeading"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11v10h16V11M3 8l2-5h14l2 5v1a3 3 0 0 1-6 0 3 3 0 0 1-6 0 3 3 0 0 1-6 0zM9 21v-6h6v6"/></svg>商店规划<span class="trialFlag"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 2 21h20L12 3ZM12 10v4m0 3v.3"/></svg>测试中</span></h4>
+  <label class="startBudget"><span>考虑预算/加入商店卡牌</span><input type="checkbox" role="switch" id="startBudget" ${s.shop?.budgeted?'checked':''} onchange="toggleBudget(this.checked)" aria-describedby="budgetHelp"></label>
+  <p id="budgetHelp">关闭时，所有卡牌免费参与排布。开启后，未购买的卡牌按单价计费，请在右侧库存核对总预算和购买清单。</p>
+ </section>
+ <div class="startFooter">设置自动保存，可随时修改。排布不模拟完整战斗，结果仅供参考。</div>
  <button class="primary" autofocus onclick="$('dialog').close()">开始使用</button>
 </section>`);

@@ -89,9 +89,12 @@ function meetsTraits(state,grid){
  const special=boards[state.board].special;
  return state.must.every(kind=>grid.some((uid,i)=>uid&&baseId(uid)===kind&&traitActive(kind,special[i])))
 }
+function teamLogic(s){
+ return s.roles.slice(0,s.n).reduce((sum,row)=>sum+row[1],0)
+}
 function makeScorer(s){
  const board=boards[s.board], type=board.name,team=s.roles.slice(0,s.n);
- const logic=team.reduce((a,r)=>a+r[1],0),sense=teamPerception(s);
+ const logic=teamLogic(s),sense=teamPerception(s);
  const senseStars=Math.min(5,Math.floor(sense/300));
  const tag={},caps={};for(const id in s.pick){tag[id]=cards[baseId(id)].tag;caps[id]=10+cards[baseId(id)].rank*5}
  const starsOnly=s.objective==='stars';
@@ -211,9 +214,18 @@ function makeScorer(s){
  }
  return evaluate
 }
+// Pricing follows each physical copy, independent of where it was recognized.
+const ptPrices=[0,60,120,360,1000];
+function offerPrice(uid,shop){return (shop?.prices||ptPrices)[cards[baseId(uid)].rank]}
+function cardCost(s,uid){
+ return s.shop?.budgeted&&s.shop.offers[uid]?offerPrice(uid,s.shop):0
+}
+function layoutCost(s,grid){
+ return s.shop?.budgeted?grid.reduce((sum,id)=>sum+cardCost(s,id),0):0
+}
 function matchesInventory(s,grid){
  if(!Array.isArray(grid)||grid.length!==36)return false;
  const ids=grid.filter(Boolean);
- return ids.every(id=>Object.hasOwn(s.pick,id))&&new Set(ids).size===ids.length&&
+ return ids.every(id=>Object.hasOwn(s.pick,id))&&(!s.shop?.budgeted||layoutCost(s,grid)<=s.shop.pt)&&new Set(ids).size===ids.length&&
   (s.pins||[]).every(i=>grid[i]===s.grid[i])
 }

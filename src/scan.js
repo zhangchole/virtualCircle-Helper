@@ -29,14 +29,58 @@ function scanMatch(a,b){
  return 2*n/(a.total+b.total||1)
 }
 let digitModels;
-function readNumber(mask,x1,y1,x2,y2,paren){
+// Compare stroke profiles as well as total overlapping ink. In particular,
+// 3 has two left openings, 6 and 9 have opposite openings, 8 has two holes.
+function digitFeatures(a,total,ratio){
+ const profile=[],holes=[];
+ for(let y=0;y<12;y++){
+  const row=a.subarray(y*10,y*10+10);
+  const left=row.findIndex(t=>t>=.4);
+  let right=9;while(right>=0&&row[right]<.4)right--;
+  profile.push(left<0?1:left/10,(9-right)/10)
+ }
+ // The centre bar distinguishes 0 from 8; top/bottom strokes separate 1/7
+ // and 2/7. Compare against the actual font to accommodate open-top 4s.
+ for(let y=0;y<12;y+=2)for(const x of [0,3,7]){
+  const w=x===3?4:3;
+  let ink=0;
+  for(let j=y;j<y+2;j++)for(let i=x;i<x+w;i++)ink+=a[j*10+i];
+  profile.push(ink/(2*w))
+ }
+ const seen=new Uint8Array(120);
+ for(let i=0;i<120;i++){
+  if(seen[i]||a[i]>=.4)continue;
+  const queue=[i];seen[i]=1;
+  let edge=false,sum=0;
+  for(const j of queue){
+   const x=j%10,y=j/10|0;sum+=y+.5;
+   if(!x||x===9||!y||y===11)edge=true;
+   for(const next of [j-10,j+10,j-1,j+1]){
+    if(next<0||next>=120||seen[next]||a[next]>=.4||Math.abs(next%10-x)>1)continue;
+    seen[next]=1;queue.push(next)
+   }
+  }
+  if(!edge&&queue.length>=3)holes.push(sum/queue.length/12)
+ }
+ return {a,total,ratio,profile,holes}
+}
+function digitScore(g,m){
+ let diff=0;
+ for(let i=0;i<g.profile.length;i++)diff+=Math.abs(g.profile[i]-m.profile[i]);
+ // Broken strokes may open a loop. Reward matching structure without a hard veto.
+ const loops=g.holes.length===m.holes.length&&g.holes.every((y,i)=>Math.abs(y-m.holes[i])<.18);
+ return scanMatch(g,m)-.55*diff/g.profile.length-.25*Math.min(.6,Math.abs(g.ratio-m.ratio))+(loops ? .055 : 0)
+}
+function readNumber(mask,x1,y1,x2,y2,paren,quality={}){
  const cols=scanRuns(x1,x2,x=>{for(let y=y1;y<y2;y++)if(mask(x,y))return true});
  if(paren){
-  if(cols.length<3)return '';
+  // A parenthesis merged with its neighbour would silently discard a digit.
+  // Reject that threshold and let a clearer segmentation win.
+  if(cols.length<3||[cols[0],cols.at(-1)].some(([l,r])=>r-l>(y2-y1)*.37))return '';
   cols.pop();
   cols.shift()
  }
- if(!paren){
+ if(!paren&&!quality.pt){
   const gap=cols.findIndex(([x],i)=>i>0&&x-cols[i-1][1]>(y2-y1)*.39);
   if(gap>0)cols.splice(gap)
  }
@@ -54,37 +98,31 @@ function readNumber(mask,x1,y1,x2,y2,paren){
     a[(y>>2)*10+(x>>2)]+=1/16;total+=1/16
    }
   }
-  return {a,total}
+  return digitFeatures(a,total,(x2-x1+1)/(y2-y1+1))
  }
  if(!digitModels){
   digitModels=[];
   const c=document.createElement('canvas');c.width=c.height=56;
   const ctx=c.getContext('2d',{willReadFrequently:true});
-  for(const font of ['Arial','Segoe UI','Microsoft YaHei','Roboto'])for(const weight of [400,600])for(let n=0;n<10;n++){
-   ctx.clearRect(0,0,56,56);ctx.font=weight+' 42px '+font;ctx.fillText(n,5,44);
+  for(const font of ['Arial','Segoe UI','Microsoft YaHei','Roboto','Tahoma'])for(const weight of [400,600])for(const size of [42,17])for(let n=0;n<10;n++){
+   ctx.clearRect(0,0,56,56);ctx.font=weight+' '+size+'px '+font;ctx.fillText(n,5,44);
    const d=ctx.getImageData(0,0,56,56).data;
    digitModels.push([n,shape((x,y)=>d[4*(y*56+x)+3]>115,0,56,0,56)])
   }
  }
- let value='';
+ let value='';quality.score=1;quality.margin=1;
  for(const [a,b] of cols){
   const glyph=shape(mask,a,b,y1,y2);
-  let best=.51,digit='';
+  if(!glyph.total)return '';
+  const scores=new Float32Array(10);
   for(const [n,m] of digitModels){
-   const score=scanMatch(glyph,m);
-   if(score>best){best=score;digit=String(n)}
+   if(m.total)scores[n]=Math.max(scores[n],digitScore(glyph,m))
   }
-  if(!digit)return '';
-  // A zero has no crossbar. Six and nine have opposite side openings.
-  if(digit==='0'){
-   const ink=(x,y)=>glyph.a[10*y+x];
-   const bar=Math.max(...[4,5,6,7].map(y=>ink(4,y)+ink(5,y)+ink(6,y)));
-   const open=(x,y)=>[0,1,2].every(i=>ink(x+i,y)<.3);
-   if(bar>1.05){
-    if([3,4].some(y=>open(7,y)))digit='6';
-    else if([7,8].some(y=>open(0,y)))digit='9'
-   }
-  }
+  const best=Math.max(...scores),digit=scores.indexOf(best);
+  if(best<.46)return '';
+  scores[digit]=0;
+  quality.score=Math.min(quality.score,best);
+  quality.margin=Math.min(quality.margin,best-Math.max(...scores));
   value+=digit
  }
  return /^0\d/.test(value)?'':value
@@ -125,16 +163,32 @@ function scanStats({w,h,data:d}){
  x=centers.reduce((a,b)=>a+b[0],0)/4;u=(centers[3][1]-centers[0][1])/3;
  y=centers[0][1]+(pass<2?u:0);
  }
+ const unsure=[];
  const values=[-9.14,-8.31,-7.49,-5.06,-4.24,-3.43,-2.61,0,1,2,3].map((offset,k)=>{
   const mid=y+offset*u;
-  const mask=(i,j)=>{
-   const p=4*(j*w+i),r=d[p],g=d[p+1],b=d[p+2];
-   return r>165&&g>155&&g-r<14&&(k>=3||Math.max(r,g,b)-Math.min(r,g,b)<40)
-  };
-  return readNumber(mask,Math.round(x+u*(k<3?2.38:k<7?1.48:2.46)),Math.round(mid-.36*u),Math.min(w,Math.round(x+u*(k<3?5.85:6))),Math.round(mid+.36*u),k<3)
+  const bounds=[Math.round(x+u*(k<3?2.38:k<7?1.48:2.46)),Math.round(mid-.36*u),Math.min(w,Math.round(x+u*(k<3?5.85:6))),Math.round(mid+.36*u)];
+  // Vote on complete readings, so split or fused digits cannot shift other positions.
+  const votes=new Map();
+  for(const shift of [0,-24,22]){
+   const mask=(i,j)=>{
+    const p=4*(j*w+i),r=d[p],g=d[p+1],b=d[p+2];
+    return r>165+shift&&g>155+shift&&g-r<14&&(k>=3||Math.max(r,g,b)-Math.min(r,g,b)<40)
+   };
+   const quality={},value=readNumber(mask,...bounds,k<3,quality);
+   if(!value||value.length>(k<3?4:6))continue;
+   const vote=votes.get(value)||{value,count:0,weight:0,margin:0,score:0};
+   vote.count++;
+   vote.weight+=quality.score+Math.min(.2,quality.margin)+(shift===0 ? .13 : 0);
+   vote.margin=Math.max(vote.margin,quality.margin);
+   vote.score=Math.max(vote.score,quality.score);
+   votes.set(value,vote)
+  }
+  const best=[...votes.values()].sort((a,b)=>b.weight-a.weight)[0];
+  unsure.push(!best||best.count<2||votes.size>1||best.margin<.05||best.score<.61);
+  return best?.value||''
  });
  if(values.filter(Boolean).length<4)throw Error('数字不够清晰，请换用游戏原图。');
- return {values,x,y,u}
+ return {values,x,y,u,unsure}
 }
 const rarityRGB=[null,[97,211,112],[89,178,254],[176,115,254],[254,215,61]];
 const tagRGB=[null,[184,166,254],[111,193,250],[254,78,138],[252,254,49]];
@@ -158,6 +212,7 @@ async function cardModels(){
  return scanTemplates
 }
 async function scanCards({w,h,data:d}){
+ let anchor;
  const templates=await cardModels(),boxes=[];
  const strip=(x,y)=>{
   const i=(y*w+x)*4,r=d[i],g=d[i+1],b=d[i+2];
@@ -175,13 +230,31 @@ async function scanCards({w,h,data:d}){
    while(x<w&&strip(x,y)===rank)x++;
    const side=x-l;
    if(side<27||side>Math.min(w,420)||y<side*.7)continue;
+   // A pending label itself can look like a small purple rarity strip.
+   if(d[4*(y*w+l)]<155&&rank===3)continue;
+   let tall=0,label=0,ownedTag=0,divider=0,bottom=0;
+   for(let i=1;i<20;i++){
+    const u=l+Math.floor(side*i/20);
+    if(d[4*((y+Math.round(side*.23))*w+u)]<100)divider++;
+    if(strip(u,y+Math.round(side*.45))===rank)bottom++;
+    for(const f of [.34,.39,.44])if(strip(u,y+Math.round(side*f))===rank)tall++;
+    for(let j=1;j<=9;j++){
+     const z=4*((y-Math.round(side*j*.021))*w+u),r=d[z],g=d[z+1],b=d[z+2];
+     if(i>=6&&b>198&&b-r>89&&r-g>12&&g<148)label++;
+     if(i>=12&&g>190&&g-r>35&&g-b>40)ownedTag++
+    }
+   }
+   const priceStrip=tall>=28,overlay=label>28;
+   // Do not treat a cropped price strip as a free inventory card.
+   if(y+side*.19>=h||priceStrip&&bottom<10||!priceStrip&&(divider>15&&tall>0||ownedTag>12))continue;
+   const covered=(i,j)=>overlay&&!priceStrip?i>=side*.29&&j>=-side*.23:priceStrip&&ownedTag>12&&i>side*.59&&j>=-side*.19;
    if(boxes.some(b=>l<b.x+b.side*.85&&x>b.x+b.side*.15&&Math.abs(b.y-y)<b.side*.45))continue;
    let whites=0;
    for(let j=1;j<=8;j++)for(let i=1;i<=9;i++)if(light(l+Math.floor(side*i/10),y-Math.round(side*j*.095)))whites++;
    if(whites<30)continue;
    const dark=(i,j)=>{
     const p=((j+y)*w+l+i)*4;
-    return d[p]<133&&d[p+1]<133&&d[p+2]<133&&!(i>side*.625&&j<-.39*side)&&!(i<side*.29&&j<-.515*side)
+    return !covered(i,j)&&d[p]<133&&d[p+1]<133&&d[p+2]<133&&!(i>side*.625&&j<-.39*side)&&!(i<side*.29&&j<-.515*side)
    };
    let a=side,b=0,c=0,e=-side;
    for(let j=-Math.floor(.795*side);j<-side*.008;j++)for(let i=Math.ceil(.055*side);i<side*.945;i++)if(dark(i,j)){
@@ -197,10 +270,30 @@ async function scanCards({w,h,data:d}){
    const tag=votes.indexOf(Math.max(...votes));
    if(!tag||votes[tag]<side*side*.002)continue;
    const query=scanShape(b-a+1,e-c+1,(i,j)=>dark(i+a,j+c));
-   const matches=templates.filter(m=>cards[m.id].rank===rank&&cards[m.id].tag===tag).map(m=>[m.id,scanMatch(query,m.shape)]).sort((a,b)=>b[1]-a[1]);
+   function similarity(m){
+    if(!covered(side,0))return scanMatch(query,m.shape);
+    let best=0;
+    for(let end=e;end<=0;end+=Math.max(1,Math.floor(side*.035))){
+     const q=scanShape(b-a+1,end-c+1,(i,j)=>dark(i+a,j+c));
+     let ink=0,shared=0;
+     for(let k=0;k<576;k++){
+      if(covered(a+(k%24+.5)*(b-a+1)/24,c+((k/24|0)+.5)*(end-c+1)/24))continue;
+      ink+=q.a[k]+m.shape.a[k];shared+=Math.min(q.a[k],m.shape.a[k])
+     }
+     best=Math.max(best,2*shared/(ink||1))
+    }
+    return best
+   }
+   const matches=templates.filter(m=>cards[m.id].rank===rank&&cards[m.id].tag===tag).map(m=>[m.id,similarity(m)]).sort((a,b)=>b[1]-a[1]);
    if(!matches.length||matches[0][1]<.37)continue;
-   boxes.push({x:l,y,side,id:matches[0][0],score:matches[0][1],gap:matches[0][1]-(matches[1]?.[1]||0)})
+   if(priceStrip&&(!anchor||l<anchor.x))anchor={x:l,side};
+   boxes.push({paid:priceStrip||overlay,x:l,y,side,id:matches[0][0],score:matches[0][1],gap:matches[0][1]-(matches[1]?.[1]||0)})
   }
+ }
+ if(anchor){
+  const votes=[100,110,140,170,180].map(t=>scanPT(w,h,d,anchor,t)).filter(Boolean);
+  const weight=v=>votes.filter(u=>u.total===v.total).length*10+votes.filter(u=>u.spent===v.spent).length;
+  boxes.pt=votes.sort((a,b)=>weight(b)-weight(a))[0]
  }
  return boxes
 }
@@ -209,7 +302,7 @@ let scanVersion=0;
 function openScan(k=null){
  const statsMode=k!==null;
  const label=statsMode?esc(teamNames()[k])+' · 识别属性':'识别心得卡';
- const note=statsMode?'请截取未加成面板，保留养成属性和四个彩色对抗图标。只读主数值，不叠加绿色括号。':'截取棋盘、卡栏或商店，保留右上角图标和底部色条。商店中未购买的卡请手动排除。';
+ const note=statsMode?'请截取未加成面板，保留养成属性和四个彩色对抗图标。只读主数值，不叠加绿色括号。':'请保留右上角图标、底部色条和交易金额。商店只识别完整卡图，卡面或价格栏被截断时默认跳过。';
  const version=++scanVersion;
  modal('<section id="reader"><h3>'+label+'</h3><p>'+note+'</p><input hidden id="shotFile" type="file" accept="image/png,image/jpeg,image/webp"><button id="dropShot">选择截图 · 拖入图片或按 Ctrl + V</button><p id="scanMsg" role="status">仅在本机识别，确认前不会修改阵容。</p><div id="review"></div></section>');
  const dialog=$('dialog'),target=$('dropShot'),file=$('shotFile');
@@ -250,10 +343,10 @@ function scanPreview(el,px,x,y,w,h){
  const c=document.createElement('canvas');c.width=Math.round(w);c.height=Math.round(h);
  c.getContext('2d').drawImage(px.canvas,-Math.round(x),-Math.round(y));el.prepend(c)
 }
-function reviewStats(k,px,{values,x,y,u}){
+function reviewStats(k,px,{values,x,y,u,unsure}){
  const labels=['意志','逻辑','感知',...fields];
- $('scanMsg').textContent='请对照原图检查 11 项数值，尤其是攻击和抗压。队伍感知总和仍需单独填写。';
- $('review').innerHTML='<div class="stat-review"><div>'+labels.map((n,i)=>'<label>'+n+'<input type="number" min="0" max="'+(i<3?9999:999999)+'" required value="'+values[i]+'"></label>').join('')+'</div></div><button id="applyShot" class="primary">确认填写角色属性</button>';
+ $('scanMsg').textContent=unsure.some(Boolean)?'请对照原图重点核对橙色项：'+labels.filter((_,i)=>unsure[i]).join('、')+'。':'请对照原图检查 11 项数值后确认。';
+ $('review').innerHTML='<div class="stat-review"><div>'+labels.map((n,i)=>'<label'+(unsure[i]?' class="unsure"':'')+'>'+n+'<input type="number" min="0" max="'+(i<3?9999:999999)+'" required value="'+values[i]+'"></label>').join('')+'</div></div><button id="applyShot" class="primary">确认填写角色属性</button>';
  scanPreview(document.querySelector('.stat-review'),px,x-.95*u,y-10.4*u,9.7*u,14.2*u);
  $('applyShot').onclick=()=>{
   const inputs=Array.from(document.querySelectorAll('.stat-review input'));
@@ -270,46 +363,117 @@ function reviewCards(px,hits){
  if(!hits.length){$('scanMsg').textContent='未找到完整心得卡，请检查色条和图标是否完整，或换用原图。';return}
  $('scanMsg').textContent='识别到 '+hits.length+' 张。请核对缩略图和卡名，橙色行需重点检查。结算星数不作为等级，新卡默认 1 级。';
  const options=Object.entries(cards).map(([id,c])=>'<option value="'+id+'">'+esc(c.name)+'</option>').join('');
- $('review').innerHTML='<div id="scanRows"></div><div class="line"><select id="scanPolicy" aria-label="导入方式"><option value="merge">补齐缺少的数量</option><option value="append">全部追加</option><option value="replace">替换已选卡库</option></select><span id="shotCount"></span></div><button id="applyShot" class="primary">确认导入</button>';
+
+ const pt=hits.pt;
+ $('review').innerHTML='<div class="scanBudget"><label class="budgetSwitch"><input type="checkbox" id="scanCost" '+(s.shop?.budgeted?'checked':'')+'><span>考虑预算/<wbr>加入商店卡牌</span></label><label id="scanMoney">总预算 PT <input id="ptInput" type="number" min="0" value="'+(pt?.total??s.shop?.pt??'')+'"></label></div>'+
+  '<div id="shotCount"></div><div id="scanRows"></div><div id="shopError" role="alert"></div><button id="applyShot" class="primary">确认导入</button>';
  const rows=$('scanRows');
- function count(){
-  const ids=Array.from(rows.querySelectorAll('select'),el=>+el.value).filter(Boolean);
-  $('shotCount').textContent=new Set(ids).size+' 种 · '+ids.length+' 张';
-  $('applyShot').disabled=!ids.length;
-  return ids
+ function entries(){
+  return Array.from(rows.children,row=>({id:+row.querySelector('select').value,paid:row.querySelector('.origin').value==='1'})).filter(o=>o.id)
  }
- for(const hit of hits){
+ function count(){
+  const list=entries(),enabled=$('scanCost').checked;
+  $('scanMoney').hidden=!enabled;
+  const n=enabled?list.filter(o=>o.paid).length:0;
+  $('shotCount').textContent='免费 '+(list.length-n)+' 张 · 收费 '+n+' 张'+(enabled?(pt?'　交易 '+pt.spent+'/'+pt.total+' PT':'　未读到 PT，请核对预算'):'　所有卡均免费参与');
+  $('applyShot').disabled=!list.length
+ }
+ $('scanCost').onchange=()=>{for(const row of rows.children)row.onchange();count()};
+ for(const hit of hits.sort((a,b)=>a.paid-b.paid)){
   const row=document.createElement('div');
   row.className='shot-card'+(hit.score<.57||hit.gap<.06?' unsure':'');
-  row.innerHTML='<span class="icon"></span><select aria-label="核对卡名"><option value="0">不导入</option>'+options+'</select><button aria-label="忽略此卡">×</button>';
-  const sel=row.querySelector('select'),mark=row.querySelector('.icon');
+  row.innerHTML='<select aria-label="核对卡名"><option value="0">不导入</option>'+options+'</select>'+originMenu(hit.paid)+'<small></small><button aria-label="忽略此卡">×</button>';
+  const sel=row.querySelector('select'),source=row.querySelector('.origin');
   sel.value=hit.id;
-  const refresh=()=>{mark.innerHTML=+sel.value?cardIcon(sel.value):'';mark.style.cssText=+sel.value?color(cards[sel.value]):''};
-  sel.onchange=()=>{refresh();count()};refresh();
+  const refresh=()=>{row.querySelector('small').textContent=+sel.value&&+source.value&&$('scanCost').checked?offerPrice(sel.value,s.shop)+' PT':'免费'};
+  row.onchange=()=>{refresh();count()};refresh();
   row.querySelector('button').onclick=()=>{row.remove();count()};
   scanPreview(row,px,hit.x,hit.y-hit.side*.8,hit.side,hit.side);
   rows.append(row)
  }
  count();
  $('applyShot').onclick=()=>{
-  const policy=$('scanPolicy').value;
-  const ids=count(),pick={...s.pick};
-  for(const key in cards){
-   const id=+key,old=copies(id),n=ids.filter(v=>v===id).length;
-   if(policy==='replace'){
-    old.sort((a,b)=>priority(b)-priority(a));
-    function priority(uid){const i=s.grid.indexOf(uid);return s.pins.includes(i)?2:i>=0?1:0}
-    for(const uid of old.slice(n)){
-     if(priority(uid)===2){$('scanMsg').textContent='替换会移除固定卡「'+cards[id].name+'」，请改用补齐或先解除固定。';return}
-     delete pick[uid]
-    }
-   }
-   for(let j=policy==='append'?0:old.length;j<n;j++){
-    let uid=id;while(pick[uid])uid+=100000;
-    pick[uid]=1
-   }
-  }
-  before();s.pick=pick;s.must=s.must?.filter(id=>copies(id).length);s.grid=s.grid.map(uid=>pick[uid]?uid:0);
-  $('dialog').close();showPicks();draw()
+  const budgeted=$('scanCost').checked,raw=$('ptInput').value;
+  try{
+   const next=planInventory(entries(),budgeted,raw===''?null:+raw);
+   before();Object.assign(s,next);$('dialog').close();showPicks();draw()
+  }catch(e){$('shopError').textContent=e.message}
  }
+}
+function scanPT(w,h,d,{x,side},threshold){
+ // The transaction bar is two card widths wide and sits below the shop.
+ const l=Math.round(x+side*1.27),r=Math.round(x+side*3.15);
+ if(r>=w)return;
+ const white=(u,v)=>{const i=4*(v*w+u);return d[i]>threshold&&d[i+1]>threshold&&d[i+2]>threshold};
+ const rows=scanRuns(h*.6,h,y=>{
+  let dark=0,n=0;
+  for(let i=l;i<r;i++){if(d[4*(y*w+i)]<59)dark++;if(white(i,y))n++}
+  return dark>(r-l)*.48&&n>1
+ });
+ for(const [a,b] of rows.reverse()){
+  if(b-a<side*.085||b-a>side*.17)continue;
+  const cols=scanRuns(l,r,u=>{for(let v=a;v<b;v++)if(white(u,v))return true});
+  if(cols.length<5||cols.at(-2)[0]-cols.at(-3)[1]<(b-a)*.36)continue;
+  for(let i=1;i<cols.length-3;i++){
+   const [lo,hi]=cols[i];
+   if(hi-lo>(b-a)*.64)continue;
+   let slope=0,n=0;
+   for(let v=a;v<b;v++)for(let u=lo;u<hi;u++)if(white(u,v)){slope+=(u-(lo+hi-1)/2)*((a+b-1)/2-v);n++}
+   if(slope/n<(b-a)**2*.018)continue;
+   const spent=readNumber(white,l,a,lo,b,false,{pt:true}),total=readNumber(white,hi,a,cols.at(-3)[1],b,false,{pt:true});
+   if(spent&&total)return {spent:+spent,total:+total}
+  }
+ }
+}
+function originMenu(paid){
+ return '<select class="origin" aria-label="卡片归属"><option value="0">已拥有</option><option value="1" '+(paid?'selected':'')+'>未购买</option></select>'
+}
+function priceLabel(uid,shop){
+ const price=shop?.budgeted?offerPrice(uid,shop):0;
+ return price?price+' PT':'免费'
+}
+function planInventory(list,budgeted,pt,prices=s.shop?.prices){
+ if((budgeted||pt!==null)&&(!Number.isSafeInteger(pt)||pt<0))throw Error('请输入非负整数 PT 总预算。');
+ const pick={...s.pick},offers={...s.shop?.offers};
+ for(const key in cards)for(const paid of [false,true]){
+  const id=+key,existing=copies(id).filter(uid=>!!offers[uid]===paid).length;
+  const count=list.filter(o=>o.paid===paid&&o.id===id).length;
+  for(let i=existing;i<count;i++){
+   let uid=id;while(pick[uid])uid+=100000;
+   pick[uid]=1;if(paid)offers[uid]=true
+  }
+ }
+ return {shop:{budgeted,pt,offers,prices},pick}
+}
+function toggleBudget(enabled){
+ before();
+ s.shop??={offers:{},pt:0};
+ s.shop.budgeted=enabled;s.shop.pt??=0;
+ library();draw()
+}
+function shopBill(){
+ const enabled=!!s.shop?.budgeted;
+ $('budgetToggle').checked=enabled;
+ $('shopBill').hidden=!enabled;
+ if(!enabled)return;
+ if(document.activeElement!==$('balancePT'))$('balancePT').value=s.shop.pt;
+ const spent=layoutCost(s,s.grid),balance=s.shop.pt-spent;
+ const items=s.grid.filter(uid=>cardCost(s,uid)>0).map(uid=>cards[baseId(uid)].name+'（'+priceLabel(uid,s.shop)+'）');
+ $('remainingPT').textContent=balance>=0?'剩余 '+balance+' PT':'超出 '+(-balance)+' PT';
+ $('shopBill').classList.toggle('overBudget',balance<0);
+ $('spentBar').style.width=(balance<0?100:s.shop.pt?100*spent/s.shop.pt:0)+'%';
+ $('spentPT').textContent='预估花费 '+spent+' PT';
+ $('purchaseCount').textContent='购买清单 · '+items.length+' 张';
+ $('purchases').innerHTML=items.length?items.map(esc).join('、'):'当前排布无需购买';
+
+}
+function changeBudget(el){
+ const pt=el.value===''?null:+el.value;
+ if(pt===s.shop.pt)return;
+ try{updatePricing(pt,s.shop.prices)}
+ catch(e){el.value=s.shop.pt;toast(e.message)}
+}
+function updatePricing(pt,prices){
+ if((s.shop?.budgeted||pt!==null)&&(!Number.isSafeInteger(pt)||pt<0))throw Error('请输入非负整数 PT 总预算。');
+ before();s.shop={budgeted:false,offers:{},...s.shop,pt,prices};library();draw()
 }

@@ -9,7 +9,7 @@
 <main class="wrap">
 <div class="layout">
 <section class="left pane">
-<h2><i>01</i>阵容设置</h2>
+<h2>阵容设置</h2>
 <div class="body">
 <div class="teamEditor"><div class="presetRow"><label>芯盒预设</label><div id="presets"></div></div>
 <div class="line"><label>队伍成员</label><small id="teamCount"></small></div>
@@ -36,11 +36,41 @@
 <div class="hint" id="hint"></div>
 <div class="pane calc"><div id="summary"></div><div id="fitInfo"></div><div id="activeTraits"></div><div id="inspect"></div><details id="details"><summary>查看全部得分明细</summary><div id="breakdown"></div></details></div>
 </section>
-<section class="right pane"><h2><i>02</i>心得卡库 <span id="selected"></span><button onclick="openScan()">识别截图</button><button onclick="clearPool()">清空</button></h2>
-<div class="filters"><input id="search" placeholder="搜索卡名" type="search"><div class="seg" id="types"></div><div class="line"><label class="check"><input id="only" type="checkbox"> <span id="reserveLabel">备选栏</span></label><button id="mustChoose" onclick="chooseTraits()">必激活特性</button><select id="quality"><option value="0">全部品质</option><option value="4">金色</option><option value="3">紫色</option><option value="2">蓝色</option><option value="1">绿色</option></select></div></div>
-<div id="hiddenPicks" hidden><span></span><button onclick="showPicks()">清除筛选</button></div><div class="catalog" id="catalog"></div><div class="note" id="cardHelp"></div></section>
+<section class="right pane"><h2>心得卡库存 <span id="selected"></span><button class="clearStock" onclick="clearPool()"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7m4-7v7"/></svg>清空</button></h2>
+<div class="filters">
+<div class="stockActions">
+<button class="primary" onclick="browseCards()"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v16M4 12h16"/></svg>添加心得卡</button>
+<button class="scanAction" onclick="openScan()"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9V5a2 2 0 0 1 2-2h4m6 0h4a2 2 0 0 1 2 2v4M3 15v4a2 2 0 0 0 2 2h4m6 0h4a2 2 0 0 0 2-2v-4M4 12h16"/></svg>识别截图</button>
+</div>
+<div class="stockSettings">
+<label class="budgetSwitch" title="关闭时所有卡免费参与，开启时仅未购买的卡计费。商店只识别完整卡图。"><input type="checkbox" role="switch" id="budgetToggle" onchange="toggleBudget(this.checked)"><span>考虑预算/<wbr>加入商店卡牌</span></label>
+<button id="mustChoose" onclick="chooseTraits()">必激活特性</button>
+</div>
+<div id="requiredNames"></div>
+<div id="shopBill" hidden>
+<div class="budgetLine"><label>总预算 <span class="ptField"><input id="balancePT" type="number" min="0" onchange="changeBudget(this)"> PT</span></label><b id="remainingPT" aria-live="polite"></b></div>
+<div class="spendMeter" aria-hidden="true"><span id="spentBar"></span></div>
+<details id="purchaseDetails"><summary><span id="spentPT"></span><span id="purchaseCount"></span></summary><div id="purchases"></div></details>
+</div>
+<div id="reserveLabel"></div>
+</div><div class="catalog" id="catalog"></div><div class="note" id="cardHelp"></div></section>
 </div>
 <footer>虚环 · 芯盒排布助手（非官方）　<span>本地计算，配置保存在当前浏览器</span>　<a href="https://github.com/zhangchole/virtualCircle-Helper" target="_blank" rel="noopener noreferrer">源码与许可</a></footer>
 </main>
+<dialog id="picker" aria-labelledby="pickerHeading">
+<div class="pickerHeader"><h3 id="pickerHeading">添加心得卡</h3><div class="seg" id="charge"><button onclick="setCharge(false)">免费卡</button><button onclick="setCharge(true)">收费卡</button></div><button class="primary" onclick="$('picker').close()">完成</button></div>
+<div id="priceFields" hidden></div>
+<div class="pickerBody">
+<section class="pickerSource">
+<div class="pickerFilters">
+<input id="search" placeholder="搜索卡名" aria-label="搜索卡名" type="search" autofocus>
+<div class="filterRow"><span>类别</span><div class="filterTabs" id="types" role="group" aria-label="类别"></div></div>
+<div class="filterRow"><span>品质</span><div class="filterTabs" id="quality" role="group" aria-label="品质"></div></div>
+</div>
+<div id="pickerList"></div>
+</section>
+<section id="pickerStock" aria-label="库存放置区"><div class="line"><b>当前库存</b><span id="pickerCount"></span></div><div id="stockList"></div></section>
+</div><div id="pickerHint" role="status"></div>
+</dialog>
 <aside id="roleTip" role="tooltip" hidden></aside><dialog id="dialog"><button class="close" onclick="$('dialog').close()">×</button><div id="content"></div></dialog><div id="toast" role="status"></div>
 <script id="data">/*DATA*/</script><script id="attributes">/*ATTRIBUTES*/</script><script id="rosterData">/*ROSTER*/</script><script id="roleCode">/*PANEL*/</script><script id="fit">/*FIT*/</script><script id="engine">/*ENGINE*/</script><script type="text/plain" id="worker">/*SOLVER*/</script><script>/*SCAN*/</script><script>/*APP*/</script></body></html>
