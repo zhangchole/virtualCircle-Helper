@@ -3,19 +3,19 @@ const grade=v=>gradeList.filter(([min])=>v>=min).at(-1)[1];
 const aliases={'塔菲':'永雏塔菲','七海Nana7mi':'七海','东爱璃Lovely':'东爱璃','雫lulu':'雫るる','恬豆发芽了':'恬豆','伊万酱哒油':'伊万','雪糕cheese':'雪糕','宣小纸不怕火':'宣小纸','白神遥Haruka':'白神遥'};
 // style_tbcharacterstyle: StyleID is scoped to the character.
 const battleStyles={
- "星瞳":[{"id":1,"name":"七杀","role":"输出/爆发","slot":"1/3号位","attr":"会心/闪避"},{"id":2,"name":"破军","role":"输出/连携","slot":"2/3号位","attr":"破招"}],
- "七海":[{"id":1,"name":"心之渊","role":"承伤/恢复","slot":"1号位","attr":"格挡"},{"id":2,"name":"鲨之海","role":"输出/连携","slot":"2号位","attr":"破招"}],
- "扇宝":[{"id":1,"name":"铁壁","role":"承伤/增益","slot":"1号位","attr":"格挡/闪避"},{"id":2,"name":"霸摔","role":"控制/位移","slot":"2/3号位","attr":"任意"}],
- "恬豆":[{"id":1,"name":"战豆","role":"伤害/增益","slot":"2号位","attr":"会心/破招"},{"id":2,"name":"奶豆","role":"承伤/位移","slot":"1/2号位","attr":"闪避"}],
- "雫るる":[{"id":1,"name":"砥牙","role":"承伤/恢复","slot":"3号位","attr":"任意"},{"id":2,"name":"武牙","role":"输出/增益","slot":"1号位","attr":"闪避/会心"}],
- "东爱璃":[{"id":1,"name":"圣恩","role":"承伤/输出","slot":"1号位","attr":"格挡"},{"id":2,"name":"王道","role":"辅助/位移","slot":"2/3号位","attr":"任意"}],
- "永雏塔菲":[{"id":1,"name":"不灭之塔","role":"承伤/输出","slot":"1号位","attr":"格挡"},{"id":2,"name":"至高之塔","role":"输出/爆发","slot":"2号位","attr":"任意"}],
- "折原露露":[{"id":1,"name":"大馋麂子","role":"承伤/控制","slot":"1号位","attr":"会心"},{"id":2,"name":"好大哥","role":"输出/恢复","slot":"2号位","attr":"破招"}],
- "雪糕":[{"id":1,"name":"运筹帷幄","role":"伤害/增益","slot":"2/3号位","attr":"破招/会心"},{"id":2,"name":"以身入局","role":"承伤/增益","slot":"1号位","attr":"闪避/格挡"}],
- "早稻叽":[{"id":1,"name":"怠惰之罪","role":"减益/斩杀","slot":"2/3号位","attr":"无"},{"id":2,"name":"贪婪之罪","role":"承伤/恢复","slot":"1号位","attr":"会心/破招"}],
- "白神遥":[{"id":1,"name":"傻子前辈","role":"承伤/增益","slot":"1号位","attr":"任意"},{"id":2,"name":"幸运豹豹","role":"输出/连携","slot":"2/3号位","attr":"会心/破招"}],
- "宣小纸":[{"id":1,"name":"不灭之纸","role":"承伤/恢复","slot":"1号位","attr":"格挡"},{"id":2,"name":"冲锋之骑","role":"输出/斩杀","slot":"2号位","attr":"会心"}],
- "伊万":[{"id":1,"name":"街斗士","role":"承伤/连携","slot":"1号位","attr":"格挡"}]
+ "星瞳":[{"id":1,"name":"七杀","duty":"生存担当","role":"输出/爆发","slot":"1/3号位","attr":"会心/闪避"},{"id":2,"name":"破军","duty":"进攻担当","role":"输出/连携","slot":"2/3号位","attr":"破招"}],
+ "七海":[{"id":1,"name":"心之渊","duty":"生存担当","role":"承伤/恢复","slot":"1号位","attr":"格挡"},{"id":2,"name":"鲨之海","duty":"进攻担当","role":"输出/连携","slot":"2号位","attr":"破招"}],
+ "扇宝":[{"id":1,"name":"铁壁","duty":"生存担当","role":"承伤/增益","slot":"1号位","attr":"格挡/闪避"},{"id":2,"name":"霸摔","duty":"进攻担当","role":"控制/位移","slot":"2/3号位","attr":"任意"}],
+ "恬豆":[{"id":1,"name":"战豆","duty":"进攻担当","role":"伤害/增益","slot":"2号位","attr":"会心/破招"},{"id":2,"name":"奶豆","duty":"辅助担当","role":"承伤/位移","slot":"1/2号位","attr":"闪避"}],
+ "雫るる":[{"id":1,"name":"砥牙","duty":"辅助担当","role":"承伤/恢复","slot":"3号位","attr":"任意"},{"id":2,"name":"武牙","duty":"生存担当","role":"输出/增益","slot":"1号位","attr":"闪避/会心"}],
+ "东爱璃":[{"id":1,"name":"圣恩","duty":"生存担当","role":"承伤/输出","slot":"1号位","attr":"格挡"},{"id":2,"name":"王道","duty":"辅助担当","role":"辅助/位移","slot":"2/3号位","attr":"任意"}],
+ "永雏塔菲":[{"id":1,"name":"不灭之塔","duty":"生存担当","role":"承伤/输出","slot":"1号位","attr":"格挡"},{"id":2,"name":"至高之塔","duty":"进攻担当","role":"输出/爆发","slot":"2号位","attr":"任意"}],
+ "折原露露":[{"id":1,"name":"大馋麂子","duty":"生存担当","role":"承伤/控制","slot":"1号位","attr":"会心"},{"id":2,"name":"好大哥","duty":"进攻担当","role":"输出/恢复","slot":"2号位","attr":"破招"}],
+ "雪糕":[{"id":1,"name":"运筹帷幄","duty":"进攻担当","role":"伤害/增益","slot":"2/3号位","attr":"破招/会心"},{"id":2,"name":"以身入局","duty":"生存担当","role":"承伤/增益","slot":"1号位","attr":"闪避/格挡"}],
+ "早稻叽":[{"id":1,"name":"怠惰之罪","duty":"进攻担当","role":"减益/斩杀","slot":"2/3号位","attr":"无"},{"id":2,"name":"贪婪之罪","duty":"生存担当","role":"承伤/恢复","slot":"1号位","attr":"会心/破招"}],
+ "白神遥":[{"id":1,"name":"傻子前辈","duty":"辅助担当","role":"承伤/增益","slot":"1号位","attr":"任意"},{"id":2,"name":"幸运豹豹","duty":"进攻担当","role":"输出/连携","slot":"2/3号位","attr":"会心/破招"}],
+ "宣小纸":[{"id":1,"name":"不灭之纸","duty":"生存担当","role":"承伤/恢复","slot":"1号位","attr":"格挡"},{"id":2,"name":"冲锋之骑","duty":"进攻担当","role":"输出/斩杀","slot":"2号位","attr":"会心"}],
+ "伊万":[{"id":1,"name":"街斗士","duty":"进攻担当","role":"承伤/连携","slot":"1号位","attr":"格挡"}]
 };
 function memberStyle(name,member){
  return battleStyles[name]?.find(style=>style.id===member?.styleId)
@@ -34,6 +34,34 @@ function estimatePower(v,mods={}){
   +170*(mods['驻场加成']||0)/100+110*(mods['连携加成']||0)/100+60*(mods['治疗效果']||0);
  return Math.floor(2.71828**(Math.max(0,raw)**(1/6)))
 }
+// Numeric skills unlock by individual willpower. The two rows at 30/900 stack.
+function dutyRates(state,k){
+ const rates={atk:0,hp:0,allyAtk:0,allyHp:0};
+ state.roles.forEach(([name,,,will],i)=>{
+  if(will<30)return;
+  const duty=memberStyle(name,state.members?.[name])?.duty;
+  const tiers=will>=900?2:1;
+  if(i===k){
+   if(duty==='进攻担当')rates.atk=tiers;
+   if(duty==='生存担当')rates.hp=tiers*15
+  }else if(duty==='辅助担当'){
+   rates.allyAtk++;
+   if(will>=900)rates.allyHp+=15
+  }
+ });
+ return rates
+}
+function panelTotals(type,stars,rates,attack,hp,atkPct,hpPct){
+ const ten=Math.floor(stars/10),twenty=Math.floor(stars/20);
+ const dutyAtk=rates.atk*ten+rates.allyAtk*twenty;
+ const dutyHp=rates.hp*ten+rates.allyHp*twenty;
+ const bonus=stars*(type.startsWith('聚光灯')?2:1);
+ const extraHp=type==='合锋破阵'&&stars>=100?3*stars:0;
+ // Card percentages are in tenths of a percent. Round once after summing all sources.
+ const apply=(v,pct)=>Math.round(v*(1000+Math.round(pct*10))/1000);
+ return {attack:apply(attack+bonus+dutyAtk,atkPct),hp:apply(hp+bonus*15+extraHp+dutyHp,hpPct),
+  dutyAtk,dutyHp,shared:twenty>0&&rates.allyAtk>0}
+}
 function playerDetails(k){
  const base=baseStats(k),pos=s.pos[k],effects=boardEffects(boards[s.board],s.pos,k,stats.total),mods={...effects};
  const links=stats.rows.filter(row=>areas[row.i][3].some(j=>sq(pos).includes(j)));
@@ -44,15 +72,10 @@ function playerDetails(k){
    mods[key]=(mods[key]||0)+(scale[j]?stats.total:values[r.star-1][j])
   })
  }
- const type=boards[s.board].name;
- const perStar=type.startsWith('聚光灯')?2:1;
- const extraHp=type==='合锋破阵'&&stats.total>=100?3*stats.total:0;
- const bonus=perStar*stats.total;
- const values=fields.map((name,j)=>{
-  const v=base?.[j]||0,m=mods[name]||0;
-  return j<2?(v*(1000+Math.round(m*10))+(j?bonus*15+extraHp:bonus)*1000)/1000:v+m
- });
- return {base,links,mods,effects,values,power:base?estimatePower(values,mods):null}
+ const totals=panelTotals(boards[s.board].name,stats.total,dutyRates(s,k),base?.[0]||0,base?.[1]||0,mods['攻击']||0,mods['抗压']||0);
+ const values=fields.map((name,j)=>(base?.[j]||0)+(mods[name]||0));
+ values[0]=totals.attack;values[1]=totals.hp;
+ return {base,links,mods,effects,values,totals,power:base?estimatePower(values,mods):null}
 }
 function strategyNote(k,d){
  const type=boards[s.board].name;
@@ -69,7 +92,7 @@ function panelHTML(k,d){
   return '<div class="p-line"><span>'+sym+label+'</span><b>'+num+'</b><em>'+plus+'</em></div>'
  }
  const lines=fields.map((name,j)=>{
-  const display=j<2?+values[j].toFixed(1):Math.round(values[j]);
+  const display=Math.round(values[j]);
   const delta=+(display-(base?.[j]||0)).toFixed(1);
   const mark=j>=4?icon([3,2,4,1][j-4]):'';
   return row(name,base?display:'—',base&&delta?'(+'+delta+')':'',mark)
@@ -79,6 +102,7 @@ function panelHTML(k,d){
  (style?'<div class="styleHint">'+style.name+' · '+style.role+' · 推荐 '+style.slot+'</div>':'')+'<h4>养成属性</h4>'+
  attrs.map((v,j)=>row(['意志','逻辑','感知'][j],grade(v),'('+v+')')).join('')+
  '<h4>角色属性</h4>'+lines.slice(0,4).join('')+'<h4>对抗属性</h4>'+lines.slice(4).join('')+
+ (d.totals.dutyAtk||d.totals.dutyHp?'<div class="pnote">担当（百分比前）'+(d.totals.dutyAtk?' 攻击 +'+d.totals.dutyAtk:'')+(d.totals.dutyHp?' 抗压 +'+d.totals.dutyHp:'')+(d.totals.shared?' · 含辅助估算':'')+'</div>':'')+
  (Object.keys(d.effects).length?'<div class="pnote">芯盒 · '+Object.entries(d.effects).map(([a,v])=>(a==='连携加成'?'援助增伤':a==='驻场加成'?'驻场增伤':a)+' +'+v+'%').join('、')+'</div>':'')+
  strategyNote(k,d)+'<div class="power">综合战力 <b>'+(power??'—')+'</b></div><div class="pnote">'+
  (base?'相邻心得卡 '+links.length+' 张 · 绿色为相对基础值的增量':'请点击「战斗属性」填写面板数值')+'</div>'

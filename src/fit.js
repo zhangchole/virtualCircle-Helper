@@ -65,20 +65,20 @@ function makeFitModel(s,board,logic){
  const linked=profiles.map(()=>[]);
  const rating=(x,base)=>100*Math.log1p(x/base);
  const chance=x=>x/(2400+x);
- const solo=board.name.startsWith('聚光灯');
+ const rates=profiles.map((_,k)=>dutyRates(s,k));
  return function(g,pos,tiles,masks,total,audience,traits,detail){
   for(let k=0;k<pos.length;k++)linked[k].length=0;
   for(const i of tiles)for(let k=0;k<pos.length;k++)if(masks[i]&(1<<k))linked[k].push(g[i]);
   const result=detail?[]:null;
   let sum=0;
-  const bonus=total*(solo?2:1),extraHp=board.name==='合锋破阵'&&total>=100?3*total:0;
   for(let k=0;k<pos.length;k++){
    const p=profiles[k],count=counters[k];count.fill(0);
    let atk=0,hp=0,extra=0;
    for(const uid of linked[k]){
     const e=effects[uid][k];atk+=e.atk;hp+=e.hp;extra+=e.other;count[e.t]++
    }
-   const fixedAtk=bonus+p.atk*atk/100,fixedHp=bonus*15+extraHp+p.hp*hp/100;
+   const totals=panelTotals(board.name,total,rates[k],p.atk,p.hp,atk,hp);
+   const fixedAtk=totals.attack-p.atk,fixedHp=totals.hp-p.hp;
    // Diminishing returns on panel growth; floors prevent tiny/zero input from dominating.
    let points=p.attackW*rating(fixedAtk,Math.max(80,p.atk))+p.hpW*rating(fixedHp,Math.max(1200,p.hp));
    for(let t=1;t<=4;t++)if(count[t]){
@@ -88,7 +88,7 @@ function makeFitModel(s,board,logic){
    const boardMod=boardEffects(board,pos,k,total);
    extra+=(boardMod['驻场加成']||0)*p.extras['驻场加成']+(boardMod['连携加成']||0)*p.extras['连携加成'];
    sum+=points+extra;
-   if(detail)result.push({name:p.name,style:p.style?.name,known:p.known,atk,hp,
+   if(detail)result.push({totals,name:p.name,style:p.style?.name,known:p.known,atk,hp,
     focus:fitTags.slice(1).filter((_,j)=>p.preferred[j+1]),links:linked[k].length,
     hits:count.reduce((sum,n,t)=>sum+(p.preferred[t]?n:0),0),
     gain:fitTags.slice(1).map((name,j)=>({name,v:count[j+1]*total,preferred:p.preferred[j+1],ignored:p.noDodge&&j===1})).filter(x=>x.v),

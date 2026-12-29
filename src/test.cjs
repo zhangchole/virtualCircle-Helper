@@ -212,7 +212,7 @@ assert.equal(score(13001,[2],{34:93303}).traits,1);
 const checkPanel=Function('s','stats',src+'\nreturn playerDetails(0)');
 const vals=checkPanel(duplicateState,adjacent).values;
 assert.equal(vals[7],215+adjacent.total*2);
-assert.equal(vals[1],(1592*1076+15000*adjacent.total)/1000);
+assert.equal(vals[1],Math.round((1592+15*adjacent.total)*1076/1000));
 console.log('Trait coverage and adjacent percentage order passed');
 
 // Same unlocked cells and inventory. Compare each style, then replay the 25 vs 20 star example.
@@ -266,3 +266,29 @@ for(const objective of ['stars','fit']){
  assert(end.open[20]&&end.g[20]===93101&&unlockRoute(a.board,end.open).legal);
 }
 console.log('Both objectives passed: star-first 25, role benefits 20, pinned expansion legal');
+
+const game=sample(14002,[14,22,0],{8:93303,9:93304,13:93302,16:92104,19:92301,27:91201,33:191201,34:93202,35:193202});
+game.roles=[['星瞳',660,1320,1320],['扇宝',1350,600,1350],['折原露露',480,1800,1020]];
+game.teamSense=3720;
+game.members={'星瞳':{styleId:1,base:[112,1535,100,100,252,175,137,171]},
+ '扇宝':{styleId:1,base:[114,1535,100,100,125,175,200,250]},
+ '折原露露':{styleId:2,base:[112,1547,100,100,185,192,171,130]}};
+const panels=Function('s','stats',src+';return s.pos.map((_,i)=>playerDetails(i))');
+const gameStats=makeScorer(game)(game.grid,game.pos,true);
+assert.equal(gameStats.total,185);
+const observed=panels(game,gameStats);
+assert.deepEqual(observed.map(p=>p.values),[[337,5781,100,100,992,360,137,356],[318,5587,100,100,125,730,200,435],[352,4573,100,100,555,192,171,130]]);
+assert.deepEqual(observed.map(p=>p.totals),gameStats.fit.map(p=>p.totals));
+console.log('185-star panel and optimizer matched',observed.map(p=>p.power));
+const dutyTest=Function('s','stars',src+';return s.roles.map((_,k)=>panelTotals("",stars,dutyRates(s,k),0,0,0,0))');
+for(const [w,n] of [[29,0],[30,1],[899,1],[900,2]]){
+ game.roles.forEach(r=>r[3]=w);
+ for(const stars of [9,10,19,20]){
+  const [tank,,attacker]=dutyTest(game,stars);
+  assert.equal(tank.dutyHp,15*n*Math.floor(stars/10));
+  assert.equal(attacker.dutyAtk,n*Math.floor(stars/10))
+ }
+}
+game.roles[1][0]='恬豆';game.members['恬豆']={styleId:2};
+assert.deepEqual(dutyTest(game,20).map(v=>[v.dutyAtk,v.dutyHp]),[[1,75],[0,0],[5,15]]);
+console.log('Willpower, star thresholds and ally-only support passed')
