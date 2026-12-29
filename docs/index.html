@@ -674,6 +674,25 @@ function unlockRoute(board,target,order=[]){
  }
  return {open,steps,legal:cells.every(i=>open[i]===target[i])}
 }
+// Only suggestions may be replanned. Manual unlocks and initial cells stay open.
+function planningBase(s){
+ const open=s.open.slice(),initial=boards[s.board].open;
+ for(const i of s.planned||[])if(!initial[i]&&s.steps?.includes(i))open[i]=false;
+ // A manual unlock may depend on a suggested bridge. Keep the needed path.
+ const steps=(s.steps||[]).filter(i=>open[i]);
+ let route=unlockRoute(s.board,open,steps);
+ if(!route.legal){
+  const queue=cells.filter(i=>route.open[i]),parent=new Map(queue.map(i=>[i,null]));
+  for(const i of queue)for(const j of areas[i][3])if(s.open[j]&&!parent.has(j)){
+   parent.set(j,i);queue.push(j)
+  }
+  for(const i of steps)if(!route.open[i]){
+   for(let j=parent.get(i);j!=null&&!route.open[j];j=parent.get(j))open[j]=true
+  }
+  route=unlockRoute(s.board,open,s.steps)
+ }
+ return {open,steps:route.steps,expand:(s.expand||0)+cells.filter(i=>s.open[i]&&!open[i]).length}
+}
 function pinnedRole(s,k){
  return s.fixed?s.pos[k]:s.rolePins?.[s.roles[k]?.[0]]
 }
@@ -835,8 +854,9 @@ function matchesInventory(s,grid){
 }
 </script><script type="text/plain" id="worker">// Enumerate final unlocked regions, not permutations of the same unlock route.
 // Player squares are mandatory. An isolated mandatory square needs a bridge.
-function* regions(start,pos,size,random=false){
+function* regions(start,pos,size,random=false,pins=[]){
  const required=start.slice();
+ for(const i of pins)required[i]=true;
  for(const p of pos)for(const j of sq(p))required[j]=true;
  const blocked=cells.map(()=>false);
  function* visit(left,available){
@@ -880,6 +900,8 @@ function* regions(start,pos,size,random=false){
 }
 function solve(s,report){
  const pins=s.pins||[],seed=cells.map(i=>pins.includes(i)?s.grid[i]:0);
+ const original=s;
+ if(s.planned?.length)s={...s,...planningBase(s)};
  const extra=s.expand||0,size=s.open.filter(Boolean).length+extra;
  if(size>36||size<4*s.n+pins.length)return report({error:'格数不足以容纳角色和固定卡，请调整可解锁格数。'});
  const full={...s,open:cells.map(()=>true)};
@@ -917,7 +939,7 @@ function solve(s,report){
  function* layouts(){
   for(const pos of sets){
    if(!extra)yield {pos,open:s.open};
-   else for(const open of regions(s.open,pos,size))yield {pos,open}
+   else for(const open of regions(s.open,pos,size,false,pins))yield {pos,open}
   }
  }
  let capacity=sets.length*perLayout,exact=s.deep==='all'||capacity<=350000;
@@ -944,8 +966,8 @@ function solve(s,report){
   return v
  }
  // Keep an existing legal lineup as a baseline even while planning extra cells.
- if(valid(s)&&matchesInventory(s,s.grid)&&s.grid.filter(Boolean).length===k+pins.length){
-  if(extra)active=regions(s.open,s.pos,size).next().value;
+ if(valid(original)&&matchesInventory(s,s.grid)&&(extra||s.grid.filter(Boolean).length===k+pins.length)&&s.grid.every((id,i)=>!id||original.open[i]&&!s.pos.some(p=>sq(p).includes(i)))){
+  if(extra)active=regions(original.open,s.pos,size).next().value;
   if(active)trial(s.grid,s.pos);
   active=s.open
  }
@@ -971,62 +993,149 @@ function solve(s,report){
   }
  }else{
   const shuffle=a=>{for(let i=a.length-1;i>0;i--){let j=rand(i+1);[a[i],a[j]]=[a[j],a[i]]}return a};
-  let rounds=0;
+  // One representative per distinct board geometry, ranked by the active objective.
+  const elite=[],limit=16;
+  // For Triangle Offense, each shared edge-neighbor is a possible +10.
+  // Sample several legal starts without excluding lower-link arrangements.
+  const triangle=s.n===3&&boards[s.board].name==='三角进攻';
+  const edges=cells.map(p=>cells.filter(i=>!sq(p).includes(i)&&areas[i][3].some(j=>sq(p).includes(j))));
+  function shared(pos){
+   const links=new Uint8Array(36);
+   for(const p of pos)for(const i of edges[p])links[i]++;
+   let room=extra,count=0,optional=0;
+   for(const i of pos.flatMap(sq)){links[i]=0;if(!s.open[i])room--}
+   for(const i of cells)if(links[i]>=2){if(s.open[i])count++;else optional++}
+   return count+Math.min(room,optional)
+  }
+  let rounds=0,stale=0,local;
+  function visit(g,pos){
+   const v=trial(g,pos);
+   if(!local||v>local.v)local={v,g:g.slice(),pos,open:active};
+   return v
+  }
+  function retain(entry){
+   if(elite.length===limit&&entry.v<=elite[limit-1].v)return;
+   entry.key=entry.pos.join(',')+'/'+entry.open.map(Number).join('');
+   const i=elite.findIndex(e=>e.key===entry.key);
+   if(i>=0){
+    if(elite[i].v>=entry.v)return;
+    elite.splice(i,1)
+   }
+   elite.push(entry);elite.sort((a,b)=>b.v-a.v);
+   if(elite.length>limit)elite.pop()
+  }
+  if(bg)retain({v:best,g:bg,pos:bp,open:bo});
   while(performance.now()-start<budget*1000||!bg){
-   const reuse=bg&&Math.random()<.63;
-   let pos=reuse&&Math.random()<.52?bp:sets[rand(sets.length)];
-   active=s.open;
-   if(extra){
-    if(reuse&&Math.random()<.4){pos=bp;active=bo}
-    else{
-     let layout;
-     if(!rounds||Math.random()<.15)layout=plans[rand(plans.length)];
-     else{
-      const open=regions(s.open,pos,size,true).next().value;
-      layout=open?{pos,open}:plans[rand(plans.length)]
-     }
-     pos=layout.pos;active=layout.open
+   const prior=best;
+   local=null;
+   // Reserve independent restarts even when a very good early solution exists.
+   const parent=elite.length&&rounds%4&&stale%40<32?elite[Math.floor(Math.random()**2*elite.length)]:null;
+   let pos=parent?parent.pos:sets[rand(sets.length)];
+   if(!parent&&triangle&&rounds%12!==8){
+    let rank=shared(pos);
+    for(let j=0;j<16;j++){
+     const candidate=sets[rand(sets.length)],v=shared(candidate);
+     if(v>rank){rank=v;pos=candidate}
     }
    }
-   if(reuse&&!s.fixed&&Math.random()<.38){
-    const alt=bp.slice(),a=rand(s.n),b=rand(s.n);
-    if(a!==b)[alt[a],alt[b]]=[alt[b],alt[a]];
+   active=s.open;
+   const mode=rand(4);
+   if(parent&&mode===0&&s.n&&!s.fixed){
+    const alt=pos.slice(),a=rand(s.n),b=rand(s.n);
+    if(a!==b&&Math.random()<.3)[alt[a],alt[b]]=[alt[b],alt[a]];
     else alt[a]=sets[rand(sets.length)][a];
-    if(valid({...s,open:active},alt))pos=alt
+    if(valid(extra?full:s,alt))pos=alt
+   }
+   if(extra){
+    if(parent&&mode===1)active=parent.open;
+    else{
+     // Keep part of a successful region, then regrow the rest around roles and pins.
+     const fixed=pins.slice();
+     if(parent&&mode===2){
+      const movable=shuffle(cells.filter(i=>parent.open[i]&&!s.open[i]&&!pins.includes(i)&&!pos.some(p=>sq(p).includes(i))));
+      fixed.push(...movable.slice(1+rand(3)))
+     }
+     if(!parent&&triangle&&rounds%12!==8){
+      const used=pos.flatMap(sq);
+      const sharedCells=shuffle(cells.filter(i=>!s.open[i]&&!used.includes(i)&&!pins.includes(i)&&pos.filter(p=>edges[p].includes(i)).length>=2));
+      const room=extra-[...used,...pins].filter(i=>!s.open[i]).length;
+      fixed.push(...sharedCells.slice(0,Math.max(0,room)))
+     }
+     const open=regions(s.open,pos,size,true,fixed).next().value;
+     if(open)active=open;
+     else if(parent){pos=parent.pos;active=parent.open}
+     else {const plan=plans[rand(plans.length)];pos=plan.pos;active=plan.open}
+    }
    }
    const spots=shuffle(slots(pos,active)),g=seed.slice();
    const order=shuffle(pool.slice());
-   if(reuse){
-    for(const j of spots)g[j]=bg[j];
-    order.sort((a,b)=>Number(bg.includes(a))-Number(bg.includes(b))) // pop previously chosen cards first
+   if(parent){
+    const remove=mode===1?3+rand(4):rand(3);
+    for(const j of spots.slice(remove))g[j]=parent.g[j];
    }
    const rest=order.filter(id=>!g.includes(id));
    let count=g.filter(Boolean).length-pins.length;
    for(const j of spots)if(!g[j]&&count<k){g[j]=rest.pop();count++}
    const occupied=spots.filter(i=>g[i]);
-   let value=trial(g,pos);
+   let value=visit(g,pos);
    const steps=k?60+18*k:0;
    for(let t=0;t<steps;t++){
     const ai=rand(k),i=occupied[ai],outside=rest.length&&Math.random()<.32,j=outside?rand(rest.length):spots[rand(spots.length)];
     if(!outside&&j===i)continue;
     const old=g[i],target=outside?rest[j]:g[j];
     g[i]=target;if(!outside)g[j]=old;
-    let newValue=trial(g,pos);
+    let newValue=visit(g,pos);
     if(newValue>=value||Math.random()<Math.exp((newValue-value)/(10000*(.02+5*(1-t/steps)**2)))){
      value=newValue;
      if(outside)rest[j]=old;
      else if(!target)occupied[ai]=j
     }else{g[i]=old;if(!outside)g[j]=target}
    }
+   // Finish promising small layouts with a complete swap/substitution pass.
+   if(k&&k<=12&&pool.length<=24&&local.v>=(elite[limit-1]?.v??0)){
+    const candidate=local.g.slice(),bench=pool.filter(id=>!candidate.includes(id));
+    for(const i of spots)if(candidate[i]){
+     const id=candidate[i];
+     for(const j of spots)if(i<j||!candidate[j]){
+      if(id===candidate[j])continue;
+      candidate[i]=candidate[j];candidate[j]=id;
+      visit(candidate,pos);
+      candidate[j]=candidate[i];candidate[i]=id
+     }
+     for(const other of bench){candidate[i]=other;visit(candidate,pos)}
+     candidate[i]=id
+    }
+   }
+   // Improve the best state from this round by moving an unlocked boundary
+   // square together with its card. A move must admit a legal unlock order.
+   if(extra&&size<36&&local.v>=(elite[limit-1]?.v??0)){
+    const base=local;
+    for(const i of occupied){
+     if(s.open[i])continue;
+     const candidate=base.g.slice(),id=candidate[i];candidate[i]=0;
+     for(const j of cells)if(canUnlock(base.open,j)){
+      candidate[j]=id;
+      n++;
+      if(score(candidate,pos)>local.v){
+       const target=base.open.slice();target[i]=false;target[j]=true;
+       if(unlockRoute(s.board,target).legal){active=target;visit(candidate,pos)}
+      }
+      candidate[j]=0
+     }
+    }
+    active=base.open
+   }
    // Some cards benefit from empty neighbors. Keep pins, try omitting other copies.
    if(extra){
     let v=score(g,pos);
     for(const i of shuffle(occupied)){
      const id=g[i];g[i]=0;
-     const next=trial(g,pos);
+     const next=visit(g,pos);
      if(next<v)g[i]=id;else v=next
     }
    }
+   retain(local);
+   stale=best>prior?0:stale+1;
    rounds++
   }
  }
@@ -1387,8 +1496,12 @@ const esc=t=>String(t).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll
 const xy=i=>'ABCDEF'[i%6]+(1+Math.floor(i/6));
 const rules={'三角进攻':'芯盒逻辑每满 240，闪避、会心卡 +1★，逻辑最多为每张卡加 5★。上阵 3 人时，同时相邻至少 2 名角色的卡再 +10★，援助增伤 +20%。','区域骑士':'全队感知每满 300，格挡、破招卡 +1★。每张最多 +5★。恰好 2 人时，特性格上的卡再 +4★。角色占用特性格时驻场增伤 +20%。','村好剑':'相邻角色最高意志每满 200，该卡 +1★。至少 2 人时，2 号位首次登场后全队驻场增伤 +15%。总星数达到 50 时，1 号位克制对手后，对应属性在对抗结束后 +25%。','聚光灯':'只上阵 1 人。角色意志每满 200，相邻卡 +1★。每星共加 2 攻击、30 抗压和 0.1% 驻场增伤。','合锋破阵':'队伍感知每满 300，会心、破招卡各 +1★，感知最多加 5★。上阵 3 人时，邻接角落角色的卡额外 +5★。总星数达到 100 后，每星额外加 3 抗压和 0.1% 驻场增伤。'};
 rules['聚光灯++']=rules['聚光灯'];
-function startBoard(state,id){
- state.expand=0;state.planned=[];state.board=Number(id);state.open=boards[id].open.slice();state.steps=[];
+function startBoard(state,id,budget=0){
+ // The current mode's manual override stays in teamSense for the solver.
+ if(state.board!=null&&(state.board>=14000)!==(Number(id)>=14000)){
+  [state.teamSense,state.otherSense]=[state.otherSense??null,state.teamSense??null]
+ }
+ state.resetBudget=state.expand=budget;state.planned=[];state.board=Number(id);state.open=boards[id].open.slice();state.steps=[];
  state.pins=[];state.rolePins={};state.fixed=false;state.grid.fill(0);
  syncTeam(state,state.roles.slice(0,boards[id].max).map(r=>r[0]));
  state.pos=roleSets(state,false)[0]||[];
@@ -1410,6 +1523,7 @@ try{let saved=JSON.parse(localStorage.getItem(key));if(saved){
  if(saved.board===13003)saved.board=13009;
  if(!Number.isSafeInteger(saved.teamSense)||saved.teamSense<0)saved.teamSense=null;
  saved.pins=cells.filter(i=>saved.grid[i]&&Array.isArray(saved.pins)&&saved.pins.includes(i));
+ if(!Number.isSafeInteger(saved.otherSense)||saved.otherSense<0)saved.otherSense=null;
  const legacy=!saved.members;
  saved.rolePins??={};
  if(saved.fixed){
@@ -1445,7 +1559,9 @@ function changeBoard(id){
  before();startBoard(s,id);action='move';render();toast('已切换到新芯盒的初始格，持有卡片已保留')
 }
 function resetBoard(){
- before();startBoard(s,s.board);action='move';
+ // The remaining count is spent during planning. Reset restores the last user input.
+ const budget=s.resetBudget??(s.expand||s.planned?.length||0);
+ before();startBoard(s,s.board,budget);action='move';
  toast('已回到初始格，卡片留在候选区');render()
 }
 function syncTeam(state,names){
@@ -1543,7 +1659,6 @@ function controls(){
  $('presets').querySelector('select').title=rules[boards[s.board].name];
  $('presets').querySelector('button').title=rules[boards[s.board].name];
  drawTeam();
- $('teamSense').value=s.teamSense??'';
  $('objective').value=s.objective;
  $('deep').value=s.deep
 }
@@ -1554,7 +1669,13 @@ $('teamSense').oninput=e=>{
  if((s.teamSense??null)===value)return;
  before();s.teamSense=value;draw()
 };
-$('teamSense').onchange=e=>{e.target.value=s.teamSense??''};
+function showTeamSense(){
+ const input=$('teamSense'),pvp=s.board>=14000,auto=s.teamSense==null;
+ input.value=auto?(pvp?stats.sense:''):s.teamSense;
+ input.placeholder=auto&&!pvp?'估算 '+stats.sense:'全队总和';
+ $('senseHint').textContent=pvp?(auto?'自动合计上阵角色感知，可手动修改。':'已手动填写，清空后恢复自动合计。'):'含上阵和场下角色，直接填全队总和。'
+}
+$('teamSense').onblur=showTeamSense;
 function chooseObjective(value){
  if(!['fit','stars'].includes(value)||value===s.objective)return;
  stop();s.objective=value;$('objective').value=value;
@@ -1568,9 +1689,9 @@ function expansionHint(){
  const input=$('expand');
  input.max=remaining;input.disabled=!remaining;
  const n=clamp(input.value,remaining);
- $('expandNote').textContent=!remaining?'全部格子已解锁':n?'已开 '+opened+' 格，规划后共 '+(opened+n)+' 格，最多放 '+Math.max(0,opened+n-4*s.n)+' 张卡':'填剩余开格次数，留空只用已开格';
+ $('expandNote').textContent=!remaining?'全部格子已解锁':n?'已开 '+opened+' 格，规划后共 '+(opened+n)+' 格，最多放 '+Math.max(0,opened+n-4*s.n)+' 张卡':s.planned?.length?'再次排布可重选 '+s.planned.length+' 个自动开格，保留手动格': '填剩余开格次数，留空只用已开格';
 }
-$('expand').oninput=e=>{stop();s.expand=clamp(e.target.value,36-s.open.filter(Boolean).length);expansionHint();persist()};
+$('expand').oninput=e=>{stop();s.resetBudget=s.expand=clamp(e.target.value,36-s.open.filter(Boolean).length);expansionHint();persist()};
 $('expand').onchange=e=>{e.target.value=s.expand||''};
 function mode(m){pending=0;action=m;selected=-1;draw()}
 function render(){controls();library();draw()}
@@ -1591,8 +1712,8 @@ function draw(){
  stats=makeScorer(s)(s.grid,s.pos,true);
  const b=boards[s.board],used=s.pos.flatMap(sq),open=s.open.filter(Boolean).length;
  $('undo').disabled=!historyStack.length;
- $('teamSense').placeholder=s.teamSense==null?'估算 '+stats.sense:'全队总和';
- $('attr').innerHTML='<span>芯盒逻辑 <b>'+stats.logic+'</b></span><span>队伍感知'+(s.teamSense==null?'（按上阵估算）':'')+' <b>'+stats.sense+'</b></span>';
+ if(document.activeElement!==$('teamSense'))showTeamSense();
+ $('attr').innerHTML='<span>芯盒逻辑 <b>'+stats.logic+'</b></span><span>队伍感知'+(s.teamSense==null?(s.board>=14000?'（自动）':'（按上阵估算）'):'')+' <b>'+stats.sense+'</b></span>';
  $('bname').textContent=b.name;$('unlocks').textContent=(s.board>=14000?'PVP':'PVE')+'　·　已解锁 '+open+' / 36';
  $('total').innerHTML='<span>总星数</span>★ '+(valid(s)?stats.total:'—');
  $('used').textContent='心得卡 '+stats.rows.length+' / '+Math.max(0,open-4*s.n);
@@ -1635,7 +1756,7 @@ function draw(){
    const step=s.planned.indexOf(i)+1;
    return '<span title="'+xy(i)+'" class="'+(step?'next':s.open[i]?'prior':'')+'">'+(step||'')+'</span>'
   }).join('');
-  $('planRoute').innerHTML='<div class="miniRoute" aria-hidden="true">'+mini+'</div><div><b>本次开格顺序 · '+s.planned.length+' 格</b><div>'+s.planned.map(xy).join(' → ')+'</div><small>浅色为原已开格，按数字顺序解锁</small></div>'
+  $('planRoute').innerHTML='<div class="miniRoute" aria-hidden="true">'+mini+'</div><div><b>本次开格顺序 · '+s.planned.length+' 格</b><div>'+s.planned.map(xy).join(' → ')+'</div><small>按数字顺序解锁。再次自动排布可重新规划这些格子</small></div>'
  }
  $('route').hidden=!s.steps.length;
  $('route').querySelector('summary').textContent='开格顺序 · '+s.steps.length+' 步';
@@ -1674,8 +1795,9 @@ function clickCell(i){
  const ri=s.pos.indexOf(i);
  if(!s.open[i]){
   if(!canUnlock(s.open,i))return toast('只能解锁与已开格上下左右相邻的格子');
-  before();s.planned=[];if(s.expand)s.expand--;
-  s.open[i]=true;s.steps.push(i);repair();render();return
+  before();if(s.expand)s.expand--;
+  s.open[i]=true;s.steps.push(i);
+  const base=planningBase(s);s.planned=s.steps.filter(j=>!base.open[j]);repair();render();return
  }
  if(action==='pin')return togglePin(i);
  if(ri>=0&&pinnedRole(s,ri)===i)return toast('该角色的四格已固定，请先解除固定');
@@ -1911,12 +2033,12 @@ function info(id){
 function run(){
  if(worker){stop();return}
  if(!s.n)return toast('请先从角色池选择上阵角色');
- const extra=s.expand||0,opened=s.open.filter(Boolean).length;
+ const {open:origin,steps:previous,expand:extra}=planningBase(s),opened=origin.filter(Boolean).length;
  if(!Object.keys(s.pick).length&&!extra)return toast('请先在心得卡库里选择卡片');
  const need=4*s.n+Math.max(s.pins.length,!extra&&Object.keys(s.pick).length?1:0);
  if(opened+extra<need)return toast('至少需要 '+need+' 格，请再增加 '+(need-opened-extra)+' 个可解锁格');
  if(!extra&&!valid(s))return toast('没有足够的 2×2 区域，请填写可解锁格数');
- const previous=s.steps.slice(),origin=s.open.slice();
+
  if(!$('hiddenPicks').hidden)showPicks();
  const initial=stats.total;before();action='move';draw();
  const source=['data','attributes','roleCode','fit','engine','worker'].map(k=>$(k).textContent).join('\n');

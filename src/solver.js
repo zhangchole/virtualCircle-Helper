@@ -1,7 +1,8 @@
 // Enumerate final unlocked regions, not permutations of the same unlock route.
 // Player squares are mandatory. An isolated mandatory square needs a bridge.
-function* regions(start,pos,size,random=false){
+function* regions(start,pos,size,random=false,pins=[]){
  const required=start.slice();
+ for(const i of pins)required[i]=true;
  for(const p of pos)for(const j of sq(p))required[j]=true;
  const blocked=cells.map(()=>false);
  function* visit(left,available){
@@ -45,6 +46,8 @@ function* regions(start,pos,size,random=false){
 }
 function solve(s,report){
  const pins=s.pins||[],seed=cells.map(i=>pins.includes(i)?s.grid[i]:0);
+ const original=s;
+ if(s.planned?.length)s={...s,...planningBase(s)};
  const extra=s.expand||0,size=s.open.filter(Boolean).length+extra;
  if(size>36||size<4*s.n+pins.length)return report({error:'格数不足以容纳角色和固定卡，请调整可解锁格数。'});
  const full={...s,open:cells.map(()=>true)};
@@ -82,7 +85,7 @@ function solve(s,report){
  function* layouts(){
   for(const pos of sets){
    if(!extra)yield {pos,open:s.open};
-   else for(const open of regions(s.open,pos,size))yield {pos,open}
+   else for(const open of regions(s.open,pos,size,false,pins))yield {pos,open}
   }
  }
  let capacity=sets.length*perLayout,exact=s.deep==='all'||capacity<=350000;
@@ -109,8 +112,8 @@ function solve(s,report){
   return v
  }
  // Keep an existing legal lineup as a baseline even while planning extra cells.
- if(valid(s)&&matchesInventory(s,s.grid)&&s.grid.filter(Boolean).length===k+pins.length){
-  if(extra)active=regions(s.open,s.pos,size).next().value;
+ if(valid(original)&&matchesInventory(s,s.grid)&&(extra||s.grid.filter(Boolean).length===k+pins.length)&&s.grid.every((id,i)=>!id||original.open[i]&&!s.pos.some(p=>sq(p).includes(i)))){
+  if(extra)active=regions(original.open,s.pos,size).next().value;
   if(active)trial(s.grid,s.pos);
   active=s.open
  }
@@ -136,62 +139,149 @@ function solve(s,report){
   }
  }else{
   const shuffle=a=>{for(let i=a.length-1;i>0;i--){let j=rand(i+1);[a[i],a[j]]=[a[j],a[i]]}return a};
-  let rounds=0;
+  // One representative per distinct board geometry, ranked by the active objective.
+  const elite=[],limit=16;
+  // For Triangle Offense, each shared edge-neighbor is a possible +10.
+  // Sample several legal starts without excluding lower-link arrangements.
+  const triangle=s.n===3&&boards[s.board].name==='三角进攻';
+  const edges=cells.map(p=>cells.filter(i=>!sq(p).includes(i)&&areas[i][3].some(j=>sq(p).includes(j))));
+  function shared(pos){
+   const links=new Uint8Array(36);
+   for(const p of pos)for(const i of edges[p])links[i]++;
+   let room=extra,count=0,optional=0;
+   for(const i of pos.flatMap(sq)){links[i]=0;if(!s.open[i])room--}
+   for(const i of cells)if(links[i]>=2){if(s.open[i])count++;else optional++}
+   return count+Math.min(room,optional)
+  }
+  let rounds=0,stale=0,local;
+  function visit(g,pos){
+   const v=trial(g,pos);
+   if(!local||v>local.v)local={v,g:g.slice(),pos,open:active};
+   return v
+  }
+  function retain(entry){
+   if(elite.length===limit&&entry.v<=elite[limit-1].v)return;
+   entry.key=entry.pos.join(',')+'/'+entry.open.map(Number).join('');
+   const i=elite.findIndex(e=>e.key===entry.key);
+   if(i>=0){
+    if(elite[i].v>=entry.v)return;
+    elite.splice(i,1)
+   }
+   elite.push(entry);elite.sort((a,b)=>b.v-a.v);
+   if(elite.length>limit)elite.pop()
+  }
+  if(bg)retain({v:best,g:bg,pos:bp,open:bo});
   while(performance.now()-start<budget*1000||!bg){
-   const reuse=bg&&Math.random()<.63;
-   let pos=reuse&&Math.random()<.52?bp:sets[rand(sets.length)];
-   active=s.open;
-   if(extra){
-    if(reuse&&Math.random()<.4){pos=bp;active=bo}
-    else{
-     let layout;
-     if(!rounds||Math.random()<.15)layout=plans[rand(plans.length)];
-     else{
-      const open=regions(s.open,pos,size,true).next().value;
-      layout=open?{pos,open}:plans[rand(plans.length)]
-     }
-     pos=layout.pos;active=layout.open
+   const prior=best;
+   local=null;
+   // Reserve independent restarts even when a very good early solution exists.
+   const parent=elite.length&&rounds%4&&stale%40<32?elite[Math.floor(Math.random()**2*elite.length)]:null;
+   let pos=parent?parent.pos:sets[rand(sets.length)];
+   if(!parent&&triangle&&rounds%12!==8){
+    let rank=shared(pos);
+    for(let j=0;j<16;j++){
+     const candidate=sets[rand(sets.length)],v=shared(candidate);
+     if(v>rank){rank=v;pos=candidate}
     }
    }
-   if(reuse&&!s.fixed&&Math.random()<.38){
-    const alt=bp.slice(),a=rand(s.n),b=rand(s.n);
-    if(a!==b)[alt[a],alt[b]]=[alt[b],alt[a]];
+   active=s.open;
+   const mode=rand(4);
+   if(parent&&mode===0&&s.n&&!s.fixed){
+    const alt=pos.slice(),a=rand(s.n),b=rand(s.n);
+    if(a!==b&&Math.random()<.3)[alt[a],alt[b]]=[alt[b],alt[a]];
     else alt[a]=sets[rand(sets.length)][a];
-    if(valid({...s,open:active},alt))pos=alt
+    if(valid(extra?full:s,alt))pos=alt
+   }
+   if(extra){
+    if(parent&&mode===1)active=parent.open;
+    else{
+     // Keep part of a successful region, then regrow the rest around roles and pins.
+     const fixed=pins.slice();
+     if(parent&&mode===2){
+      const movable=shuffle(cells.filter(i=>parent.open[i]&&!s.open[i]&&!pins.includes(i)&&!pos.some(p=>sq(p).includes(i))));
+      fixed.push(...movable.slice(1+rand(3)))
+     }
+     if(!parent&&triangle&&rounds%12!==8){
+      const used=pos.flatMap(sq);
+      const sharedCells=shuffle(cells.filter(i=>!s.open[i]&&!used.includes(i)&&!pins.includes(i)&&pos.filter(p=>edges[p].includes(i)).length>=2));
+      const room=extra-[...used,...pins].filter(i=>!s.open[i]).length;
+      fixed.push(...sharedCells.slice(0,Math.max(0,room)))
+     }
+     const open=regions(s.open,pos,size,true,fixed).next().value;
+     if(open)active=open;
+     else if(parent){pos=parent.pos;active=parent.open}
+     else {const plan=plans[rand(plans.length)];pos=plan.pos;active=plan.open}
+    }
    }
    const spots=shuffle(slots(pos,active)),g=seed.slice();
    const order=shuffle(pool.slice());
-   if(reuse){
-    for(const j of spots)g[j]=bg[j];
-    order.sort((a,b)=>Number(bg.includes(a))-Number(bg.includes(b))) // pop previously chosen cards first
+   if(parent){
+    const remove=mode===1?3+rand(4):rand(3);
+    for(const j of spots.slice(remove))g[j]=parent.g[j];
    }
    const rest=order.filter(id=>!g.includes(id));
    let count=g.filter(Boolean).length-pins.length;
    for(const j of spots)if(!g[j]&&count<k){g[j]=rest.pop();count++}
    const occupied=spots.filter(i=>g[i]);
-   let value=trial(g,pos);
+   let value=visit(g,pos);
    const steps=k?60+18*k:0;
    for(let t=0;t<steps;t++){
     const ai=rand(k),i=occupied[ai],outside=rest.length&&Math.random()<.32,j=outside?rand(rest.length):spots[rand(spots.length)];
     if(!outside&&j===i)continue;
     const old=g[i],target=outside?rest[j]:g[j];
     g[i]=target;if(!outside)g[j]=old;
-    let newValue=trial(g,pos);
+    let newValue=visit(g,pos);
     if(newValue>=value||Math.random()<Math.exp((newValue-value)/(10000*(.02+5*(1-t/steps)**2)))){
      value=newValue;
      if(outside)rest[j]=old;
      else if(!target)occupied[ai]=j
     }else{g[i]=old;if(!outside)g[j]=target}
    }
+   // Finish promising small layouts with a complete swap/substitution pass.
+   if(k&&k<=12&&pool.length<=24&&local.v>=(elite[limit-1]?.v??0)){
+    const candidate=local.g.slice(),bench=pool.filter(id=>!candidate.includes(id));
+    for(const i of spots)if(candidate[i]){
+     const id=candidate[i];
+     for(const j of spots)if(i<j||!candidate[j]){
+      if(id===candidate[j])continue;
+      candidate[i]=candidate[j];candidate[j]=id;
+      visit(candidate,pos);
+      candidate[j]=candidate[i];candidate[i]=id
+     }
+     for(const other of bench){candidate[i]=other;visit(candidate,pos)}
+     candidate[i]=id
+    }
+   }
+   // Improve the best state from this round by moving an unlocked boundary
+   // square together with its card. A move must admit a legal unlock order.
+   if(extra&&size<36&&local.v>=(elite[limit-1]?.v??0)){
+    const base=local;
+    for(const i of occupied){
+     if(s.open[i])continue;
+     const candidate=base.g.slice(),id=candidate[i];candidate[i]=0;
+     for(const j of cells)if(canUnlock(base.open,j)){
+      candidate[j]=id;
+      n++;
+      if(score(candidate,pos)>local.v){
+       const target=base.open.slice();target[i]=false;target[j]=true;
+       if(unlockRoute(s.board,target).legal){active=target;visit(candidate,pos)}
+      }
+      candidate[j]=0
+     }
+    }
+    active=base.open
+   }
    // Some cards benefit from empty neighbors. Keep pins, try omitting other copies.
    if(extra){
     let v=score(g,pos);
     for(const i of shuffle(occupied)){
      const id=g[i];g[i]=0;
-     const next=trial(g,pos);
+     const next=visit(g,pos);
      if(next<v)g[i]=id;else v=next
     }
    }
+   retain(local);
+   stale=best>prior?0:stale+1;
    rounds++
   }
  }

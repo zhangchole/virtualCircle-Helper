@@ -25,6 +25,25 @@ function unlockRoute(board,target,order=[]){
  }
  return {open,steps,legal:cells.every(i=>open[i]===target[i])}
 }
+// Only suggestions may be replanned. Manual unlocks and initial cells stay open.
+function planningBase(s){
+ const open=s.open.slice(),initial=boards[s.board].open;
+ for(const i of s.planned||[])if(!initial[i]&&s.steps?.includes(i))open[i]=false;
+ // A manual unlock may depend on a suggested bridge. Keep the needed path.
+ const steps=(s.steps||[]).filter(i=>open[i]);
+ let route=unlockRoute(s.board,open,steps);
+ if(!route.legal){
+  const queue=cells.filter(i=>route.open[i]),parent=new Map(queue.map(i=>[i,null]));
+  for(const i of queue)for(const j of areas[i][3])if(s.open[j]&&!parent.has(j)){
+   parent.set(j,i);queue.push(j)
+  }
+  for(const i of steps)if(!route.open[i]){
+   for(let j=parent.get(i);j!=null&&!route.open[j];j=parent.get(j))open[j]=true
+  }
+  route=unlockRoute(s.board,open,s.steps)
+ }
+ return {open,steps:route.steps,expand:(s.expand||0)+cells.filter(i=>s.open[i]&&!open[i]).length}
+}
 function pinnedRole(s,k){
  return s.fixed?s.pos[k]:s.rolePins?.[s.roles[k]?.[0]]
 }

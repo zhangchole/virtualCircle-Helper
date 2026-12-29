@@ -1,7 +1,7 @@
 const fs=require('node:fs'),assert=require('node:assert/strict');
 const src=['data','attributes','panel','fit','engine','solver'].map(f=>fs.readFileSync(__dirname+'/'+f+'.js','utf8')).join('\n');
-const test=Function('assert',src+'\nreturn {valid,makeScorer,solve,cards,boards,roleSets,cells,sq,canUnlock,unlockRoute}') (assert);
-const {valid,makeScorer,solve,cards,boards,roleSets,cells,sq,canUnlock,unlockRoute}=test;
+const test=Function('assert',src+'\nreturn {valid,makeScorer,solve,cards,boards,roleSets,cells,sq,canUnlock,unlockRoute,planningBase}') (assert);
+const {valid,makeScorer,solve,cards,boards,roleSets,cells,sq,canUnlock,unlockRoute,planningBase}=test;
 function sample(board,pos,units,lv=1,logic=0,sense=0,will=0){
  let grid=cells.map(i=>units[i]||0);
  return {board,grid,open:cells.map(()=>true),roles:pos.map(()=>['R',logic,sense,will]),n:pos.length,pos,fixed:true,pick:Object.fromEntries(Object.values(units).map(id=>[id,lv])),deep:'3'}
@@ -292,3 +292,29 @@ for(const [w,n] of [[29,0],[30,1],[899,1],[900,2]]){
 game.roles[1][0]='恬豆';game.members['恬豆']={styleId:2};
 assert.deepEqual(dutyTest(game,20).map(v=>[v.dutyAtk,v.dutyHp]),[[1,75],[0,0],[5,15]]);
 console.log('Willpower, star thresholds and ally-only support passed')
+
+// Two copies each of 掌控节奏、意志避险、狮子防守, plus seven singles.
+const rerun=sample(14002,[27,9,6],{0:191201,1:93202,2:91201,4:193202,8:92104,14:93304,20:92301,21:93302,22:93303});
+Object.assign(rerun.pick,{91301:1,92102:1,92103:1,192103:1});
+Object.assign(rerun,{roles:[['星瞳',660,1320,1320],['扇宝',1350,600,1350],['折原露露',480,1800,1020]],fixed:false,objective:'stars',deep:0.1,expand:0,pins:[]});
+rerun.open=cells.map(i=>!!rerun.grid[i]||rerun.pos.some(p=>sq(p).includes(i)));
+rerun.steps=unlockRoute(14002,rerun.open,[1]).steps;
+rerun.planned=rerun.steps.slice(1);
+assert.equal(makeScorer(rerun)(rerun.grid,rerun.pos,true).total,201);
+assert.equal(planningBase(rerun).expand,10);
+assert.deepEqual(planningBase(rerun).steps,[1]);
+for(const mode of ['stars','fit']){
+ rerun.objective=mode;
+ rerun.pins=[4];rerun.rolePins={'星瞳':27};
+ const startValue=makeScorer(rerun)(rerun.grid,rerun.pos);
+ let final;
+ solve(rerun,d=>{
+  assert(!d.error);assert(d.best>=startValue);
+  assert(d.open[1]&&d.open[4]);assert.equal(d.g[4],193202);assert.equal(d.pos[0],27);
+  assert.equal(d.open.filter(Boolean).length,21);assert(unlockRoute(14002,d.open,[1]).legal);
+  assert(valid({...rerun,open:d.open},d.pos));assert.equal(d.best,makeScorer(rerun)(d.g,d.pos));
+  final=d
+ });
+ assert(final.done)
+}
+console.log('13-card pool: 201 stars, repeat search, manual unlocks and pins passed')

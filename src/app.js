@@ -35,8 +35,12 @@ const esc=t=>String(t).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll
 const xy=i=>'ABCDEF'[i%6]+(1+Math.floor(i/6));
 const rules={'三角进攻':'芯盒逻辑每满 240，闪避、会心卡 +1★，逻辑最多为每张卡加 5★。上阵 3 人时，同时相邻至少 2 名角色的卡再 +10★，援助增伤 +20%。','区域骑士':'全队感知每满 300，格挡、破招卡 +1★。每张最多 +5★。恰好 2 人时，特性格上的卡再 +4★。角色占用特性格时驻场增伤 +20%。','村好剑':'相邻角色最高意志每满 200，该卡 +1★。至少 2 人时，2 号位首次登场后全队驻场增伤 +15%。总星数达到 50 时，1 号位克制对手后，对应属性在对抗结束后 +25%。','聚光灯':'只上阵 1 人。角色意志每满 200，相邻卡 +1★。每星共加 2 攻击、30 抗压和 0.1% 驻场增伤。','合锋破阵':'队伍感知每满 300，会心、破招卡各 +1★，感知最多加 5★。上阵 3 人时，邻接角落角色的卡额外 +5★。总星数达到 100 后，每星额外加 3 抗压和 0.1% 驻场增伤。'};
 rules['聚光灯++']=rules['聚光灯'];
-function startBoard(state,id){
- state.expand=0;state.planned=[];state.board=Number(id);state.open=boards[id].open.slice();state.steps=[];
+function startBoard(state,id,budget=0){
+ // The current mode's manual override stays in teamSense for the solver.
+ if(state.board!=null&&(state.board>=14000)!==(Number(id)>=14000)){
+  [state.teamSense,state.otherSense]=[state.otherSense??null,state.teamSense??null]
+ }
+ state.resetBudget=state.expand=budget;state.planned=[];state.board=Number(id);state.open=boards[id].open.slice();state.steps=[];
  state.pins=[];state.rolePins={};state.fixed=false;state.grid.fill(0);
  syncTeam(state,state.roles.slice(0,boards[id].max).map(r=>r[0]));
  state.pos=roleSets(state,false)[0]||[];
@@ -58,6 +62,7 @@ try{let saved=JSON.parse(localStorage.getItem(key));if(saved){
  if(saved.board===13003)saved.board=13009;
  if(!Number.isSafeInteger(saved.teamSense)||saved.teamSense<0)saved.teamSense=null;
  saved.pins=cells.filter(i=>saved.grid[i]&&Array.isArray(saved.pins)&&saved.pins.includes(i));
+ if(!Number.isSafeInteger(saved.otherSense)||saved.otherSense<0)saved.otherSense=null;
  const legacy=!saved.members;
  saved.rolePins??={};
  if(saved.fixed){
@@ -93,7 +98,9 @@ function changeBoard(id){
  before();startBoard(s,id);action='move';render();toast('已切换到新芯盒的初始格，持有卡片已保留')
 }
 function resetBoard(){
- before();startBoard(s,s.board);action='move';
+ // The remaining count is spent during planning. Reset restores the last user input.
+ const budget=s.resetBudget??(s.expand||s.planned?.length||0);
+ before();startBoard(s,s.board,budget);action='move';
  toast('已回到初始格，卡片留在候选区');render()
 }
 function syncTeam(state,names){
@@ -191,7 +198,6 @@ function controls(){
  $('presets').querySelector('select').title=rules[boards[s.board].name];
  $('presets').querySelector('button').title=rules[boards[s.board].name];
  drawTeam();
- $('teamSense').value=s.teamSense??'';
  $('objective').value=s.objective;
  $('deep').value=s.deep
 }
@@ -202,7 +208,13 @@ $('teamSense').oninput=e=>{
  if((s.teamSense??null)===value)return;
  before();s.teamSense=value;draw()
 };
-$('teamSense').onchange=e=>{e.target.value=s.teamSense??''};
+function showTeamSense(){
+ const input=$('teamSense'),pvp=s.board>=14000,auto=s.teamSense==null;
+ input.value=auto?(pvp?stats.sense:''):s.teamSense;
+ input.placeholder=auto&&!pvp?'估算 '+stats.sense:'全队总和';
+ $('senseHint').textContent=pvp?(auto?'自动合计上阵角色感知，可手动修改。':'已手动填写，清空后恢复自动合计。'):'含上阵和场下角色，直接填全队总和。'
+}
+$('teamSense').onblur=showTeamSense;
 function chooseObjective(value){
  if(!['fit','stars'].includes(value)||value===s.objective)return;
  stop();s.objective=value;$('objective').value=value;
@@ -216,9 +228,9 @@ function expansionHint(){
  const input=$('expand');
  input.max=remaining;input.disabled=!remaining;
  const n=clamp(input.value,remaining);
- $('expandNote').textContent=!remaining?'全部格子已解锁':n?'已开 '+opened+' 格，规划后共 '+(opened+n)+' 格，最多放 '+Math.max(0,opened+n-4*s.n)+' 张卡':'填剩余开格次数，留空只用已开格';
+ $('expandNote').textContent=!remaining?'全部格子已解锁':n?'已开 '+opened+' 格，规划后共 '+(opened+n)+' 格，最多放 '+Math.max(0,opened+n-4*s.n)+' 张卡':s.planned?.length?'再次排布可重选 '+s.planned.length+' 个自动开格，保留手动格': '填剩余开格次数，留空只用已开格';
 }
-$('expand').oninput=e=>{stop();s.expand=clamp(e.target.value,36-s.open.filter(Boolean).length);expansionHint();persist()};
+$('expand').oninput=e=>{stop();s.resetBudget=s.expand=clamp(e.target.value,36-s.open.filter(Boolean).length);expansionHint();persist()};
 $('expand').onchange=e=>{e.target.value=s.expand||''};
 function mode(m){pending=0;action=m;selected=-1;draw()}
 function render(){controls();library();draw()}
@@ -239,8 +251,8 @@ function draw(){
  stats=makeScorer(s)(s.grid,s.pos,true);
  const b=boards[s.board],used=s.pos.flatMap(sq),open=s.open.filter(Boolean).length;
  $('undo').disabled=!historyStack.length;
- $('teamSense').placeholder=s.teamSense==null?'估算 '+stats.sense:'全队总和';
- $('attr').innerHTML='<span>芯盒逻辑 <b>'+stats.logic+'</b></span><span>队伍感知'+(s.teamSense==null?'（按上阵估算）':'')+' <b>'+stats.sense+'</b></span>';
+ if(document.activeElement!==$('teamSense'))showTeamSense();
+ $('attr').innerHTML='<span>芯盒逻辑 <b>'+stats.logic+'</b></span><span>队伍感知'+(s.teamSense==null?(s.board>=14000?'（自动）':'（按上阵估算）'):'')+' <b>'+stats.sense+'</b></span>';
  $('bname').textContent=b.name;$('unlocks').textContent=(s.board>=14000?'PVP':'PVE')+'　·　已解锁 '+open+' / 36';
  $('total').innerHTML='<span>总星数</span>★ '+(valid(s)?stats.total:'—');
  $('used').textContent='心得卡 '+stats.rows.length+' / '+Math.max(0,open-4*s.n);
@@ -283,7 +295,7 @@ function draw(){
    const step=s.planned.indexOf(i)+1;
    return '<span title="'+xy(i)+'" class="'+(step?'next':s.open[i]?'prior':'')+'">'+(step||'')+'</span>'
   }).join('');
-  $('planRoute').innerHTML='<div class="miniRoute" aria-hidden="true">'+mini+'</div><div><b>本次开格顺序 · '+s.planned.length+' 格</b><div>'+s.planned.map(xy).join(' → ')+'</div><small>浅色为原已开格，按数字顺序解锁</small></div>'
+  $('planRoute').innerHTML='<div class="miniRoute" aria-hidden="true">'+mini+'</div><div><b>本次开格顺序 · '+s.planned.length+' 格</b><div>'+s.planned.map(xy).join(' → ')+'</div><small>按数字顺序解锁。再次自动排布可重新规划这些格子</small></div>'
  }
  $('route').hidden=!s.steps.length;
  $('route').querySelector('summary').textContent='开格顺序 · '+s.steps.length+' 步';
@@ -322,8 +334,9 @@ function clickCell(i){
  const ri=s.pos.indexOf(i);
  if(!s.open[i]){
   if(!canUnlock(s.open,i))return toast('只能解锁与已开格上下左右相邻的格子');
-  before();s.planned=[];if(s.expand)s.expand--;
-  s.open[i]=true;s.steps.push(i);repair();render();return
+  before();if(s.expand)s.expand--;
+  s.open[i]=true;s.steps.push(i);
+  const base=planningBase(s);s.planned=s.steps.filter(j=>!base.open[j]);repair();render();return
  }
  if(action==='pin')return togglePin(i);
  if(ri>=0&&pinnedRole(s,ri)===i)return toast('该角色的四格已固定，请先解除固定');
@@ -559,12 +572,12 @@ function info(id){
 function run(){
  if(worker){stop();return}
  if(!s.n)return toast('请先从角色池选择上阵角色');
- const extra=s.expand||0,opened=s.open.filter(Boolean).length;
+ const {open:origin,steps:previous,expand:extra}=planningBase(s),opened=origin.filter(Boolean).length;
  if(!Object.keys(s.pick).length&&!extra)return toast('请先在心得卡库里选择卡片');
  const need=4*s.n+Math.max(s.pins.length,!extra&&Object.keys(s.pick).length?1:0);
  if(opened+extra<need)return toast('至少需要 '+need+' 格，请再增加 '+(need-opened-extra)+' 个可解锁格');
  if(!extra&&!valid(s))return toast('没有足够的 2×2 区域，请填写可解锁格数');
- const previous=s.steps.slice(),origin=s.open.slice();
+
  if(!$('hiddenPicks').hidden)showPicks();
  const initial=stats.total;before();action='move';draw();
  const source=['data','attributes','roleCode','fit','engine','worker'].map(k=>$(k).textContent).join('\n');
