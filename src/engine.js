@@ -75,9 +75,23 @@ function boardEffects(board,pos,k,stars){
  if(type.startsWith('聚光灯')&&pos.length===1)add['驻场加成']=stars/10;
  return add
 }
+function teamPerception(state){
+ const active=state.roles.reduce((sum,r)=>sum+r[2],0);
+ const bench=state.board>=14000?(state.bench||[]).reduce((sum,name)=>sum+(state.members[name]?.actual?.[1]||0),0):0;
+ return state.teamSense??(active+bench)
+}
+// Trait activation is independent of adjacent stat recipients and star bonuses.
+function traitActive(kind,special){
+ return !!(special&&cards[kind]?.battle)
+}
+function meetsTraits(state,grid){
+ if(!state.must?.length)return true;
+ const special=boards[state.board].special;
+ return state.must.every(kind=>grid.some((uid,i)=>uid&&baseId(uid)===kind&&traitActive(kind,special[i])))
+}
 function makeScorer(s){
  const board=boards[s.board], type=board.name,team=s.roles.slice(0,s.n);
- const logic=team.reduce((a,r)=>a+r[1],0),sense=s.teamSense??team.reduce((a,r)=>a+r[2],0);
+ const logic=team.reduce((a,r)=>a+r[1],0),sense=teamPerception(s);
  const senseStars=Math.min(5,Math.floor(sense/300));
  const tag={},caps={};for(const id in s.pick){tag[id]=cards[baseId(id)].tag;caps[id]=10+cards[baseId(id)].rank*5}
  const starsOnly=s.objective==='stars';
@@ -176,7 +190,7 @@ function makeScorer(s){
    const raw=star[i]+bonus,score=Math.min(caps[id],raw);
    total+=score;extra+=bonus;cardSum+=star[i]-s.pick[id];overflow+=raw-score;
    const kind=baseId(id),card=cards[kind];
-   const active=!!(special&&card.battle&&(r||kind===93303));
+   const active=traitActive(kind,special);
    if(active&&!seenTraits.has(kind)){
     seenTraits.add(kind);feat++;
     if(card.rank===4)gold++;

@@ -7,6 +7,8 @@ html=html.replace('/*LICENSE*/',(base/'../LICENSE').read_text(encoding='utf8').s
 for k in ['style.css','data.js','attributes.js','roster.js','panel.js','fit.js','engine.js','solver.js','scan.js','app.js']:
     name='CSS' if k=='style.css' else k.split('.')[0].upper()
     source=(base/k).read_text(encoding='utf-8-sig')
+    if k=='fit.js':
+        source=(base/'curves.js').read_text(encoding='utf8')+source
     if k=='app.js':
         source='const traitTable='+json.dumps(json.loads((base/'traits.json').read_text(encoding='utf8')),ensure_ascii=False)+';\n'+source
     if k=='style.css':

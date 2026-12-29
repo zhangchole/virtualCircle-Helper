@@ -12,9 +12,10 @@
 <h2><i>01</i>阵容设置</h2>
 <div class="body">
 <div class="teamEditor"><div class="presetRow"><label>芯盒预设</label><div id="presets"></div></div>
-<div class="line"><label>上阵角色</label><small id="teamCount"></small></div>
+<div class="line"><label>队伍成员</label><small id="teamCount"></small></div>
 <div id="pool" aria-label="角色池"></div>
 <div id="players"></div></div>
+<div id="lineup" role="group" aria-label="上场人员" hidden></div>
 <div class="searchSetup">
 <div class="line"><label for="teamSense">队伍感知总和</label><input id="teamSense" type="number" min="0" inputmode="numeric" aria-describedby="senseHint"></div>
 <div class="attrnote" id="senseHint">含上阵和场下角色，直接填全队总和。</div>
@@ -31,13 +32,13 @@
 </div>
 <div class="boardpane"><div class="boardhead"><div><span id="bname"></span><small id="unlocks"></small></div><button id="savedLayouts" onclick="openLayouts()" aria-haspopup="dialog">历史方案</button><div id="total"></div></div>
 <div class="board moving" id="board"></div>
-<div class="legend"><span class="key-next">可解锁</span><span class="key-open">已解锁</span><span id="used"></span></div></div>
+<div class="legend"><span class="key-next">可解锁</span><span class="key-open">已解锁</span><button type="button" id="traitGuard" onclick="toggleGuard()" aria-pressed="true">关闭限制保护</button><span id="used"></span></div></div>
 <div class="hint" id="hint"></div>
 <div class="pane calc"><div id="summary"></div><div id="fitInfo"></div><div id="activeTraits"></div><div id="inspect"></div><details id="details"><summary>查看全部得分明细</summary><div id="breakdown"></div></details></div>
 </section>
 <section class="right pane"><h2><i>02</i>心得卡库 <span id="selected"></span><button onclick="openScan()">识别截图</button><button onclick="clearPool()">清空</button></h2>
-<div class="filters"><input id="search" placeholder="搜索卡名" type="search"><div class="seg" id="types"></div><div class="line"><label class="check"><input id="only" type="checkbox"> 已选卡片</label><select id="quality"><option value="0">全部品质</option><option value="4">金色</option><option value="3">紫色</option><option value="2">蓝色</option><option value="1">绿色</option></select></div></div>
-<div id="hiddenPicks" hidden><span></span><button onclick="showPicks()">查看全部已选</button></div><div class="catalog" id="catalog"></div><div class="note">＋ 增加同名卡 · 拖动 ⠿ 上阵或替换</div></section>
+<div class="filters"><input id="search" placeholder="搜索卡名" type="search"><div class="seg" id="types"></div><div class="line"><label class="check"><input id="only" type="checkbox"> <span id="reserveLabel">备选栏</span></label><button id="mustChoose" onclick="chooseTraits()">必激活特性</button><select id="quality"><option value="0">全部品质</option><option value="4">金色</option><option value="3">紫色</option><option value="2">蓝色</option><option value="1">绿色</option></select></div></div>
+<div id="hiddenPicks" hidden><span></span><button onclick="showPicks()">清除筛选</button></div><div class="catalog" id="catalog"></div><div class="note" id="cardHelp"></div></section>
 </div>
 <footer>虚环 · 芯盒排布助手（非官方）　<span>本地计算，配置保存在当前浏览器</span>　<a href="https://github.com/zhangchole/virtualCircle-Helper" target="_blank" rel="noopener noreferrer">源码与许可</a></footer>
 </main>

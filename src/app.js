@@ -42,7 +42,9 @@ function startBoard(state,id,budget=0){
  }
  state.resetBudget=state.expand=budget;state.planned=[];state.board=Number(id);state.open=boards[id].open.slice();state.steps=[];
  state.pins=[];state.rolePins={};state.fixed=false;state.grid.fill(0);
- syncTeam(state,state.roles.slice(0,boards[id].max).map(r=>r[0]));
+ const names=state.roles.map(r=>r[0]);
+ state.bench=[...names.slice(boards[id].max),...(state.bench||[])].slice(0,3-Math.min(names.length,boards[id].max));
+ syncTeam(state,names.slice(0,boards[id].max));
  state.pos=roleSets(state,false)[0]||[];
  return state
 }
@@ -65,6 +67,8 @@ try{let saved=JSON.parse(localStorage.getItem(key));if(saved){
  if(!Number.isSafeInteger(saved.otherSense)||saved.otherSense<0)saved.otherSense=null;
  const legacy=!saved.members;
  saved.rolePins??={};
+ saved.bench=[...new Set(Array.isArray(saved.bench)?saved.bench:[])].filter(name=>Object.hasOwn(roster,name)&&saved.members?.[name]&&!saved.roles.some(r=>r[0]===name)).slice(0,3-saved.n);
+ saved.must=[...new Set(Array.isArray(saved.must)?saved.must:[])].filter(id=>Number.isInteger(id)&&cards[id]?.battle&&Object.keys(saved.pick).map(baseId).includes(id));
  if(saved.fixed){
   saved.pos.forEach((p,k)=>saved.rolePins[saved.roles[k][0]]=p);
   saved.fixed=false
@@ -105,7 +109,7 @@ function resetBoard(){
 }
 function syncTeam(state,names){
  for(const [name,m] of Object.entries(state.members)){
-  if(!names.includes(name)||!state.roles.some(r=>r[0]===name))delete m.styleId
+  if(!names.includes(name)&&!state.bench?.includes(name))delete m.styleId
  }
  state.roles=names.map(name=>{
   const m=state.members[name]??={};
@@ -139,10 +143,14 @@ function importTeam(state){
 }
 function toggleMember(name){
  const names=s.roles.map(r=>r[0]),index=names.indexOf(name);
- if(index<0&&names.length>=boards[s.board].max)return toast('当前芯盒最多上阵 '+boards[s.board].max+' 人，请先点选一名已上阵角色下阵');
+ const bench=s.bench??=[];
+ if(bench.includes(name)){before();s.teamOrder=teamNames().filter(n=>n!==name);s.bench=bench.filter(n=>n!==name);delete s.members[name].styleId;render();return}
+ if(index<0&&names.length+bench.length>=3)return toast('队伍已满，请先点一名队员移出队伍');
  before();
- if(index>=0){delete s.rolePins[name];names.splice(index,1);s.pos.splice(index,1)}
- else names.push(name);
+ if(index>=0){s.teamOrder=teamNames().filter(n=>n!==name);delete s.rolePins[name];names.splice(index,1);s.pos.splice(index,1)}
+ else if(names.length>=boards[s.board].max){
+  s.members[name]??={};bench.push(name);render();toast('已加入替补，可在「上场人员」中换人');return
+ }else names.push(name);
  syncTeam(s,names);
  if(index<0){
   const prev=s.pos;
@@ -155,16 +163,16 @@ function toggleMember(name){
  if(!valid(s))toast('已选好阵容，请继续开格，每名角色需要 2×2 的空位')
 }
 function editRole(k,j,e){
- before();const row=s.roles[k];
- const m=s.members[row[0]];
+ before();const name=teamNames()[k],row=s.roles.find(r=>r[0]===name);
+ const m=s.members[name];
  m.actual??=[null,null,null];
  m.actual[j-1]=e.value===''?null:clamp(e.value);
- row[j]=m.actual[j-1]??0;
+ if(row)row[j]=m.actual[j-1]??0;
  e.value=m.actual[j-1]??'';
  draw()
 }
 function changeStyle(k,id){
- const name=s.roles[k][0],m=s.members[name];
+ const name=teamNames()[k],m=s.members[name];
  if((m.styleId??0)===id||id&&!battleStyles[name].some(style=>style.id===id))return;
  before();
  if(id)m.styleId=id;else delete m.styleId;
@@ -177,21 +185,49 @@ function stylePicker(name,k,m){
  });
  return '<label class="stylePicker" title="角色收益优先时参考所选风格，总星数优先时仅供查看">战斗风格<select aria-label="'+esc(name)+'战斗风格" onchange="changeStyle('+k+',+this.value)"><option value="0">未选择</option>'+options.join('')+'</select></label>'
 }
+// Keep checkboxes and editors in the original order when someone sits out.
+function teamNames(){
+ const names=[...s.roles.map(r=>r[0]),...(s.bench||[])];
+ const order=Array.isArray(s.teamOrder)?s.teamOrder:[];
+ return [...new Set([...order.filter(name=>names.includes(name)),...names])]
+}
+function setStarter(k,box){
+ const names=teamNames(),name=names[k],prev=s.roles.map(r=>r[0]);
+ if(box.checked&&s.n>=boards[s.board].max){
+  box.checked=false;
+  return toast('该芯盒最多上场 '+boards[s.board].max+' 人，请先取消其他队员的勾选')
+ }
+ before();
+ s.teamOrder=names;
+ const active=names.filter(n=>n===name?box.checked:prev.includes(n));
+ if(!box.checked)delete s.rolePins[name];
+ s.bench=names.filter(n=>!active.includes(n));
+ // Rebuild positions by name so toggling an earlier slot never moves a pin.
+ const positions=active.map(n=>s.pos[prev.indexOf(n)]);
+ s.pos=positions.includes(undefined)?[]:positions;
+ syncTeam(s,active);
+ repair();render();
+ $('lineup').querySelectorAll('input')[k]?.focus({preventScroll:true})
+}
 function drawTeam(){
- const max=boards[s.board].max;
- $('teamCount').textContent=s.n+' / '+max;
+ const bench=s.bench||[];
+ $('teamCount').textContent='上场 '+s.n+' / 队伍 '+(s.n+bench.length);
  $('pool').innerHTML=Object.keys(roster).map(name=>{
-  const k=s.roles.findIndex(r=>r[0]===name);
-  return `<button aria-pressed="${k>=0}" onclick="toggleMember('${name}')">${name}</button>`
+  const active=s.roles.some(r=>r[0]===name),off=bench.includes(name);
+  return `<button class="${off?'bench':''}" aria-pressed="${active||off}" onclick="toggleMember('${name}')">${name}${off?'·替':''}</button>`
  }).join('');
 
- $('players').innerHTML=s.roles.map(([name],k)=>{
+ const names=teamNames();
+ $('lineup').hidden=!names.length;
+ $('lineup').innerHTML='<b>上场人员</b>'+names.map((name,k)=>
+  `<label><input type="checkbox" ${bench.includes(name)?'':'checked'} onchange="setStarter(${k},this)">${esc(name)}</label>`).join('');
+ $('players').innerHTML=names.map((name,k)=>{
   const m=s.members[name];
   return `<section class="member"><div class="line"><b>${name}</b><button class="scanRole" onclick="openScan(${k})">识别<span>属性</span></button><button title="填写未加成的战斗面板" onclick="editBase(${k})"><span>战斗</span>属性 ✎</button></div>
    ${stylePicker(name,k,m)}
    <div class="training">${[3,1,2].map((j,i)=>{const a=['意志','逻辑','感知'][i];return `<label>${a}<input aria-label="${name}${a}" type="number" min="0" max="9999" placeholder="未填" value="${m.actual?.[j-1]??''}" onchange="editRole(${k},${j},this)"></label>`}).join('')}</div>
 </section>`
- }).join('')||'<p>点击角色上阵，再点一次下阵。</p>'
+ }).join('')||'<p>点击角色加入队伍，再点移除。默认全部上场，超出芯盒人数上限的队员留在场下。</p>'
  for(const select of $('players').querySelectorAll('.stylePicker select'))select.title='战斗风格 · '+select.selectedOptions[0].textContent
 }
 function controls(){
@@ -213,7 +249,7 @@ function showTeamSense(){
  const input=$('teamSense'),pvp=s.board>=14000,auto=s.teamSense==null;
  input.value=auto?(pvp?stats.sense:''):s.teamSense;
  input.placeholder=auto&&!pvp?'估算 '+stats.sense:'全队总和';
- $('senseHint').textContent=pvp?(auto?'自动合计上阵角色感知，可手动修改。':'已手动填写，清空后恢复自动合计。'):'含上阵和场下角色，直接填全队总和。'
+ $('senseHint').textContent=pvp?(auto?'自动合计全队感知（含替补），可手动修改。':'已手动填写，清空后恢复自动合计。'):'含上阵和场下角色，直接填全队总和。'
 }
 $('teamSense').onblur=showTeamSense;
 function chooseObjective(value){
@@ -233,17 +269,19 @@ function expansionHint(){
 }
 $('expand').oninput=e=>{stop();s.resetBudget=s.expand=clamp(e.target.value,36-s.open.filter(Boolean).length);expansionHint();persist()};
 $('expand').onchange=e=>{e.target.value=s.expand||''};
-function mode(m){pending=0;action=m;selected=-1;draw()}
+function mode(m){pending=0;library();action=m;selected=-1;draw()}
 function render(){controls();library();draw()}
 function fitSummary(team){
  const hits=team.reduce((n,p)=>n+p.hits,0);
  const traits=new Set(team.flatMap(p=>p.traits));
  return '<details><summary>角色收益 · '+hits+' 处属性匹配 · '+traits.size+' 种推荐特性</summary>'+
  team.map(p=>{
+  const unavailable=p.focus.length&&!Object.keys(s.pick).some(uid=>p.focus.includes(tags[cards[baseId(uid)].tag]));
   const gain=p.gain.map(x=>x.name+' +'+x.v+(x.ignored?'（风格无效）':x.preferred?'（推荐）':'')).join('、');
   return '<p><b>'+esc(p.name)+' · '+(p.style||'未选风格')+'</b>　贴身 '+p.links+' 张<br>贴身攻击 +'+(+p.atk.toFixed(2))+'% · 抗压 +'+(+p.hp.toFixed(2))+'%'+
-   (gain?'<br>'+gain:'')+(p.traits.length?'<br>适配的队伍特性：'+p.traits.map(id=>cards[id].name).join('、'):'')+'</p>'
- }).join('')+'<p>仅列贴身卡的主要属性，含芯盒加成的面板可悬停角色查看。推荐特性按全队已激活种类匹配，仍需满足战斗条件。'+
+   (p.known?'<br>排布后攻击 '+p.totals.attack+' · 抗压 '+p.totals.hp:'')+
+   (gain?'<br>'+gain:'')+(unavailable?'<br>当前卡池没有'+p.focus.join('或')+'卡，无法提供对应贴身加成。':'')+(p.traits.length?'<br>适配的队伍特性：'+p.traits.map(id=>cards[id].name).join('、'):'')+'</p>'
+ }).join('')+'<p>攻击和抗压已计入芯盒与担当，战斗特性只参与评分。触发型特性参考全队相关属性，未计对手压制或策略胜利强化。'+
  (team.some(p=>!p.known)?'未填战斗属性的角色仅在评分时参考攻击 100、抗压 1500、对抗各 100。':'')+'</p></details>'
 }
 function draw(){
@@ -252,6 +290,13 @@ function draw(){
  stats=makeScorer(s)(s.grid,s.pos,true);
  const b=boards[s.board],used=s.pos.flatMap(sq),open=s.open.filter(Boolean).length;
  historyButton();
+ showGuard();
+ const required=s.must||[],missing=required.filter(id=>!stats.rows.some(r=>r.active&&r.cardId===id));
+ $('mustChoose').classList.toggle('marking',marking);
+ $('mustChoose').setAttribute('aria-pressed',String(marking));
+ $('mustChoose').textContent=marking?'完成 · '+required.length:required.length?'必激活 '+(required.length-missing.length)+'/'+required.length:'必激活特性';
+ $('mustChoose').classList.toggle('pending',missing.length>0);
+ $('mustChoose').title=marking?'完成多选，返回备选栏':missing.length?'未激活：'+missing.map(id=>cards[id].name).join('、'):'选择必须激活的心得卡特性';
  $('undo').disabled=!historyStack.length;
  if(document.activeElement!==$('teamSense'))showTeamSense();
  $('attr').innerHTML='<span>芯盒逻辑 <b>'+stats.logic+'</b></span><span>队伍感知'+(s.teamSense==null?(s.board>=14000?'（自动）':'（按上阵估算）'):'')+' <b>'+stats.sense+'</b></span>';
@@ -276,9 +321,10 @@ function draw(){
    style+='--hi:'+['#986afe','#41badb','#ef75ad'][role]+';--lo:'+['#5734b9','#235db4','#a73777'][role];
    title='';inner='<span class="idx">0'+(role+1)+'</span>'+roleArt(s.roles[role][0],role)+'<span class="powerBadge">战力 '+(playerDetails(role).power??'—')+'</span><strong>'+esc(s.roles[role][0])+'</strong>'
   }else if(c){
-   style+=color(c);title+=copyLabel(id)+' · 基础 ★'+s.pick[id]+' · '+c.desc;
+   const badge=sp?boardBadge(id):'';
+   style+=color(c);title+=copyLabel(id)+' · 等级 '+s.pick[id]+' · '+c.desc;
    const family=copies(baseId(id));
-   inner=(family.length>1?'<small class="copybadge">#'+(family.indexOf(id)+1)+'</small>':'')+cardIcon(id)+'<span class="title">'+c.name+'</span><div class="score">'+stats.rows.find(t=>t.i===i).score+'</div>'+(sp?flag:'')
+   inner=badge+(family.length>1?'<small class="copybadge">#'+(family.indexOf(id)+1)+'</small>':'')+cardIcon(id)+'<span class="title">'+c.name+'</span><div class="score">'+stats.rows.find(t=>t.i===i).score+'</div>'+(sp?flag:'')
   }else title+=shut?'未解锁':'空格';
   let reach='';
   if(shut&&canUnlock(s.open,i)){
@@ -297,11 +343,42 @@ function draw(){
  const active=[...new Set(stats.rows.filter(r=>r.active).map(r=>r.cardId))];
  $('activeTraits').innerHTML=active.length?'<details><summary>特性明细 · 金 '+stats.gold+' / 紫 '+stats.purple+' / 蓝 '+stats.blue+'</summary><p>同名只计一种。按芯盒逻辑估算，战斗中仍需满足触发条件。</p>'+active.map(id=>'<p><b>'+cards[id].name+'</b>　'+traitText(id)+'</p>').join('')+'</details>':'';
  const row=stats.rows.find(r=>r.i===selected);
- $('inspect').innerHTML=row?'<b>'+copyLabel(row.id)+' · '+xy(row.i)+'　★ '+row.score+'</b> <button onclick="togglePin('+row.i+')">'+(s.pins.includes(row.i)?'解除固定':'固定位置')+'</button> '+(s.pins.includes(row.i)?'':'<button onclick="removeAt('+row.i+')">撤下</button>')+'<br>'+cards[baseId(row.id)].desc+'<br>基础 '+row.star+'　'+row.trace.map(([j,v])=>(j===row.i?'自身':copyLabel(s.grid[j]))+' +'+v).join('　')+'　芯盒 +'+row.bonus+(row.raw>row.score?'　封顶扣除 '+(row.raw-row.score):'')+adjacentStats(row):action==='pin'?'角色固定后占用的四格都会保留。'+(pinCount?' <button onclick="before();s.pins=[];s.rolePins={};repair();render()">全部解除</button>':''):'';
+ $('inspect').innerHTML=row?'<b>'+copyLabel(row.id)+' · '+xy(row.i)+'　★ '+row.score+'</b> '+levelSelect(row.id)+' <button onclick="togglePin('+row.i+')">'+(s.pins.includes(row.i)?'解除固定':'固定位置')+'</button> '+(s.pins.includes(row.i)?'':'<button onclick="removeAt('+row.i+')">撤下</button>')+'<br>'+cards[baseId(row.id)].desc+'<br>基础 '+row.star+'　'+row.trace.map(([j,v])=>(j===row.i?'自身':copyLabel(s.grid[j]))+' +'+v).join('　')+'　芯盒 +'+row.bonus+(row.raw>row.score?'　封顶扣除 '+(row.raw-row.score):'')+adjacentStats(row):action==='pin'?'角色固定后占用的四格都会保留。'+(pinCount?' <button onclick="before();s.pins=[];s.rolePins={};repair();render()">全部解除</button>':''):'';
  $('breakdown').innerHTML=stats.rows.map(r=>'<div class="line" onclick="mode(\'move\');clickCell('+r.i+')"><b>'+xy(r.i)+' '+copyLabel(r.id)+'</b><span>'+r.star+' 基础 + '+(r.raw-r.bonus-r.star)+' 联动 + '+r.bonus+' 芯盒'+(r.raw>r.score?' − '+(r.raw-r.score):'')+' = ★ '+r.score+'</span></div>').join('')+'<p>每名角色额外 +3★，共 '+s.pos.length*3+'★。相邻角色的卡片 '+stats.linked+' 张，共 '+stats.touch+' 对相邻关系。</p>';
  persist()
 }
 
+// A user preference, independent of layout history and solver constraints.
+const guardKey='virtualring.traitGuard';
+let guardEnabled=true;
+try{guardEnabled=localStorage.getItem(guardKey)!=='0'}catch{}
+function showGuard(){
+ const button=$('traitGuard');
+ button.textContent=guardEnabled?'关闭限制保护':'开启限制保护';
+ button.setAttribute('aria-pressed',String(guardEnabled));
+ button.title=(guardEnabled?'已开启，阻止手动破坏必激活特性':'已关闭，手动违规时仅提示')+'。自动排布始终遵守必激活条件。'
+}
+function toggleGuard(){
+ guardEnabled=!guardEnabled;
+ try{localStorage.setItem(guardKey,guardEnabled?'1':'0')}catch{}
+ showGuard();
+ toast(guardEnabled?'已开启限制保护，手动调整不能破坏必激活特性':'已关闭限制保护，手动违规时会提示。自动排布仍遵守限制。')
+}
+// Check the full proposed board, including any displaced cards, before saving undo.
+function manualLayout(grid,pos=s.pos,focus=-1){
+ const missing=(s.must||[]).filter(id=>!meetsTraits({...s,must:[id]},grid));
+ // An incomplete board must still be buildable one card at a time.
+ const violated=missing.filter(id=>grid.some((uid,i)=>uid!==s.grid[i]&&
+  (uid&&baseId(uid)===id||s.grid[i]&&baseId(s.grid[i])===id&&boards[s.board].special[i])));
+ if(guardEnabled&&violated.length){
+  pending=0;selected=-1;library();draw();
+  toast('已阻止调整：'+violated.map(id=>cards[id].name).join('、')+' 需要放在特性格。要继续，请点击「关闭限制保护」。');
+  return false
+ }
+ before();s.grid=grid;s.pos=pos;selected=focus;render();
+ if(!guardEnabled&&missing.length)toast('未激活：'+missing.map(id=>cards[id].name).join('、')+'。请放回特性格，或点击「开启限制保护」防止误移。');
+ return true
+}
 function pinWarning(){toast('这张心得卡已固定，请先解除固定')}
 function togglePin(i){
  const k=s.pos.indexOf(i);
@@ -319,8 +396,13 @@ function togglePin(i){
  if(action==='move')selected=i;
  draw()
 }
-function removeAt(i){if(s.pins.includes(i))return pinWarning();before();s.grid[i]=0;draw();library()}
+function removeAt(i){
+ if(s.pins.includes(i))return pinWarning();
+ const grid=s.grid.slice();grid[i]=0;
+ return manualLayout(grid)
+}
 function clickCell(i){
+ if(marking&&s.grid[i])return markTrait(baseId(s.grid[i]));
  stop();
  const ri=s.pos.indexOf(i);
  if(!s.open[i]){
@@ -338,24 +420,25 @@ function clickCell(i){
   selected=i;draw();return
  }
  if(s.pins.includes(i)||s.pins.includes(selected))return pinWarning();
- const from=selected,r=s.pos.indexOf(from);
+ const from=selected,r=s.pos.indexOf(from),grid=s.grid.slice(),pos=s.pos.slice();
  if(r>=0){
-  const pos=s.pos.slice();pos[r]=i;
+  pos[r]=i;
   if(ri>=0)pos[ri]=from;
   if(!valid(s,pos))return toast('角色不能重叠、跨入锁格或覆盖已固定的位置');
   const displaced=sq(i).filter(j=>s.grid[j]).map(j=>s.grid[j]);
-  before();s.pos=pos;
-  if(ri<0){for(const j of sq(i))s.grid[j]=0;for(const j of sq(from))if(!sq(i).includes(j)&&displaced.length)s.grid[j]=displaced.shift()}
+  if(ri<0){for(const j of sq(i))grid[j]=0;for(const j of sq(from))if(!sq(i).includes(j)&&displaced.length)grid[j]=displaced.shift()}
  }else{
   if(ri>=0)return toast('请先选择角色，再把角色移到目标格');
-  before();[s.grid[i],s.grid[from]]=[s.grid[from],s.grid[i]]
+  [grid[i],grid[from]]=[grid[from],grid[i]]
  }
- render()
+ manualLayout(grid,pos)
 }
 // Pointer capture keeps the move alive across nested SVGs and gaps between cells.
 let gesture=null,ignoreClick=false;
 function cancelGesture(){
  if(!gesture)return;
+ gesture.dropNode?.classList.remove('reserveDrop');
+ if(gesture.help!==undefined)$('cardHelp').textContent=gesture.help;
  gesture.ghost?.remove();
  gesture.mark?.remove();
  gesture.node.classList.remove('lifted');
@@ -373,10 +456,11 @@ function placeReserve(uid,to){
  if(!s.pick[uid]||s.grid.includes(uid))return;
  if(s.pins.includes(to))return pinWarning();
  if(!valid(s)||!canLand(-1,to))return toast('请选择已解锁且未被角色占用或固定的格子。');
- before();s.grid[to]=uid;selected=to;render()
+ const grid=s.grid.slice();grid[to]=uid;
+ return manualLayout(grid,s.pos,to)
 }
 function startGesture(e){
- if(e.button!==0||!e.isPrimary||gesture)return;
+ if(marking||e.button!==0||!e.isPrimary||gesture)return;
  const node=e.target.closest('[data-grip],.tile.filled,.tile.role');
  if(!node||action!=='move'&&!node.dataset.grip)return;
  stop();
@@ -395,13 +479,17 @@ function dragMove(e){
  const board=$('board'),rect=board.getBoundingClientRect(),gap=parseFloat(getComputedStyle(board).columnGap);
  const step=(rect.width+gap)/6,w=step*(d.role?2:1)-gap;
  if(!d.ghost){
+  if(!d.role&&d.from>=0){
+   d.help=$('cardHelp').textContent;
+   $('cardHelp').textContent='拖到这里撤回备选栏'
+  }
   d.node.classList.add('lifted');document.body.classList.add('dragging');
   d.ghost=document.createElement('div');d.ghost.className='floatPiece';d.ghost.style.width=rect.width+'px';
   let clone=d.node.cloneNode(true);
   if(d.uid){
    const card=cards[baseId(d.uid)];
    clone=document.createElement('div');clone.className='tile filled';clone.style.cssText=color(card);
-   clone.innerHTML=cardIcon(d.uid)+'<span class="title">'+card.name+'</span><div class="score">'+s.pick[d.uid]+'</div>'
+   clone.innerHTML=cardIcon(d.uid)+'<span class="title">'+card.name+'</span><div class="dragLevel">等级 '+s.pick[d.uid]+'</div>'
   }
   clone.classList.remove('lifted','sel');clone.style.width=clone.style.height=w+'px';
   d.ghost.append(clone);document.body.append(d.ghost);
@@ -410,7 +498,18 @@ function dragMove(e){
  const left=e.clientX-d.dx*w,top=e.clientY-d.dy*w;
  d.ghost.style.transform='translate3d('+left+'px,'+top+'px,0)';
  let col=Math.round((left-rect.left)/step),row=Math.round((top-rect.top)/step);
- const hit=document.elementFromPoint(e.clientX,e.clientY)?.closest('.tile.role');
+ const under=document.elementFromPoint(e.clientX,e.clientY);
+ const hit=under?.closest('.tile.role');
+ if(!d.role&&d.from>=0){
+  const area=under?.closest('#cardHelp')||($('only').checked?under?.closest('#catalog'):null);
+  const copy=area&&under.closest('[data-copy]');
+  const drop=copy||area;
+  if(drop!==d.dropNode){
+   d.dropNode?.classList.remove('reserveDrop');
+   drop?.classList.add('reserveDrop');d.dropNode=drop
+  }
+  d.swapUid=copy?Number(copy.dataset.copy):0
+ }
  if(d.role&&hit&&+hit.dataset.i!==d.from){col=+hit.dataset.i%6;row=Math.floor(+hit.dataset.i/6)}
  const inside=e.clientX>=rect.left&&e.clientX<rect.right&&e.clientY>=rect.top&&e.clientY<rect.bottom;
  const max=d.role?4:5;
@@ -426,6 +525,12 @@ function finishGesture(e){
  if(!d.ghost){cancelGesture();return}
  dragMove(e);cancelGesture();
  ignoreClick=true;setTimeout(()=>ignoreClick=false,0);
+ if(d.dropNode){
+  if(!s.grid[d.from]||s.pins.includes(d.from))return;
+  if(d.swapUid)return placeReserve(d.swapUid,d.from);
+  if(removeAt(d.from)&&!$('only').checked)showPicks();
+  return
+ }
  if(d.to<0)return;
  if(!d.ok)return toast('不能放在这里，请检查锁格、角色占位和固定位置');
  action='move';pending=0;
@@ -447,10 +552,10 @@ document.addEventListener('click',e=>{
  if(ignoreClick){e.preventDefault();e.stopImmediatePropagation();return}
  const grip=e.target.closest('[data-grip]');
  if(!grip)return;
- const uid=+grip.dataset.grip;mode('move');
+ const uid=+grip.dataset.grip,wasPending=pending===uid;action='move';selected=-1;
  const at=s.grid.indexOf(uid);
- if(at>=0)selected=at;else pending=uid;
- draw();
+ if(at>=0)selected=at;else pending=wasPending?0:uid;
+ library();draw();
  if(matchMedia('(max-width:980px)').matches)$('board').scrollIntoView({block:'center'})
 },true);
 function copies(id){return Object.keys(s.pick).map(Number).filter(uid=>baseId(uid)===id)}
@@ -469,7 +574,47 @@ function showPicks(){
  $('only').checked=true;$('quality').value='0';$('search').value='';cardFilter=0;
  library();$('catalog').scrollTop=0
 }
+let marking=false;
+function chooseTraits(){
+ if(!marking&&!Object.keys(s.pick).some(uid=>cards[baseId(uid)].battle))return toast('请先添加带战斗特性的心得卡');
+ stop();pending=0;selected=-1;
+ marking=!marking;
+ showPicks();draw()
+}
+function markTrait(id){
+ if(!marking||!cards[id]?.battle||!copies(id).length)return;
+ before();
+ const required=new Set(s.must||[]);
+ if(required.has(id))required.delete(id);else required.add(id);
+ s.must=[...required];library();draw()
+}
+function boardBadge(uid){
+ return s.must?.includes(baseId(uid))?'<span class="boardMust" aria-label="必激活">必</span>':''
+}
+function levelSelect(uid){
+ const label=esc(copyLabel(uid));
+ return `<select title="心得卡等级" aria-label="${label}等级" onchange="setStars(${uid},this.value)">${Array.from({length:9},(_,i)=>'<option value="'+(i+1)+'" '+(s.pick[uid]===i+1?'selected':'')+'>等级 '+(i+1)+'</option>').join('')}</select>`
+}
+function cardSquare(id,uid,count){
+ const c=cards[id],at=uid?s.grid.indexOf(uid):-1,marked=s.must?.includes(id);
+ const name=uid?copyLabel(uid):c.name;
+ const label=esc(name),title=esc(c.name+' · '+tags[c.tag]+' · '+ranks[c.rank]+'卡　'+c.desc);
+ const face=cardIcon(id)+'<span class="faceName">'+c.name+'</span>';
+ const badge=marked?'<span class="mustBadge">必</span>':'';
+ const head='<span class="cardTop">'+badge+'</span>';
+ const wrap='<div class="squareCard'+(marked?' requiredCard':'')+(uid&&pending===uid?' readyCard':'')+'" style="'+color(c)+'" data-card="'+id+'"'+(uid?' data-copy="'+uid+'"':'')+'>';
+ if(marking){
+  return wrap+`<button class="squareFace traitFace" aria-label="${label} 必激活" aria-pressed="${!!marked}" ${c.battle?'':'disabled'} title="${c.battle?esc(traitText(id)):'无战斗特性'}" onclick="markTrait(${id})">${head}${face}<span class="levelBar">${c.battle?'等级 '+s.pick[uid]+(at<0?'':' · '+xy(at)):'无特性'}</span></button></div>`
+ }
+ if(!uid){
+  return wrap+`<button class="squareFace" title="${title}" onclick="info(${id})">${head}${face}</button>
+   <div class="stockBar"><button aria-label="减少${label}" onclick="less(${id})" ${count?'':'disabled'}>−</button><b>×${count}</b><button aria-label="增加${label}" onclick="pick(${id})">＋</button></div></div>`
+ }
+ return wrap+`<button class="squareFace grip" data-grip="${uid}" title="${title}" aria-label="摆放${label} 等级 ${s.pick[uid]}">${head}${face}</button>
+  <button class="removeCopy" aria-label="移除${label}" title="从库存移除此张" onclick="discard(${uid})">×</button><div class="stockBar">${levelSelect(uid)}</div></div>`
+}
 function library(){
+ if(marking&&!Object.keys(s.pick).some(uid=>cards[baseId(uid)].battle))marking=false;
  const inventory=new Map();
  for(const key of Object.keys(s.pick)){
   const id=baseId(key);
@@ -482,40 +627,37 @@ function library(){
  const ids=Object.keys(cards).map(Number).filter(i=>{
   const c=cards[i];return (!cardFilter||c.tag===cardFilter)&&(!rank||c.rank===rank)&&(!$('only').checked||inventory.has(i))&&c.name.includes(q)
  }).sort((i,j)=>cards[j].rank-cards[i].rank||i-j);
- const visible=new Set(ids),hidden=[...inventory].filter(([id])=>!visible.has(id));
+ const reserve=$('only').checked,visible=new Set(ids);
+ const available=uid=>marking||!s.grid.includes(uid);
+ const remaining=Object.keys(s.pick).map(Number).filter(uid=>!s.grid.includes(uid)).length;
+ $('reserveLabel').textContent=marking?'全部持有':'备选栏 '+remaining;
+ $('only').disabled=marking;
+ $('cardHelp').textContent=marking?'点卡切换必激活 · 同名任选一张生效 · 坐标表示已上场':reserve?'拖到卡上互换 · 拖回此处撤下':'点卡查看详情 · ＋ 加入备选栏 · − 优先移除备选';
+ const hidden=[...inventory].filter(([id])=>!visible.has(id)).flatMap(([,uids])=>uids.filter(available));
  const notice=$('hiddenPicks');
  notice.hidden=!hidden.length;
  if(hidden.length){
-  const count=hidden.reduce((n,[,uids])=>n+uids.length,0);
-  notice.querySelector('span').textContent='另有 '+count+' 张已选卡被筛选隐藏，仍参与排布';
-  notice.title=hidden.map(([id,uids])=>cards[id].name+' ×'+uids.length).join('、')
+  notice.querySelector('span').textContent='筛选隐藏了 '+hidden.length+' 张持有卡';
+  notice.title=hidden.map(copyLabel).join('、')
  }
- const scroll=$('catalog').scrollTop;
- $('catalog').innerHTML=ids.map(id=>{
-  const c=cards[id],items=inventory.get(id)||[],count=items.length;
-  const countOn=items.filter(uid=>s.grid.includes(uid)).length;
-  const lines=items.map((uid,j)=>{
-   const at=s.grid.indexOf(uid),label=c.name+' #'+(j+1);
-   return `<div class="copyline" data-copy="${uid}">
-    <button class="grip ${at<0?'reserve':''}" data-grip="${uid}" title="按住拖到棋盘或点击后选格" aria-label="摆放${label}">⠿ #${j+1}　${at<0?'候选':xy(at)}</button>
-    <select aria-label="${label}基础星" title="基础星数" onchange="setStars(${uid},this.value)">${Array.from({length:9},(_,k)=>'<option value="'+(k+1)+'" '+(s.pick[uid]===k+1?'selected':'')+'>★ '+(k+1)+'</option>').join('')}</select>
-    <button class="del" aria-label="移除${label}" title="移除此张" onclick="discard(${uid})">×</button>
-   </div>`
-  }).join('');
-  return `<div class="stock ${count?'picked':''}" data-card="${id}" style="${color(c)}">
-   <div class="cardrow"><div class="icon">${cardIcon(id)}</div>
-   <button class="desc" title="${c.desc}" onclick="info(${id})">${c.name}<span>${tags[c.tag]} · ${ranks[c.rank]}卡${count?' · 上阵 '+countOn:''}</span></button>
-   <div class="counter">${count?'<button title="减少一张，优先移除候选" onclick="less('+id+')">−</button><b>×'+count+'</b>':''}
-   <button class="plus" aria-label="增加${c.name}" title="增加一张" onclick="pick(${id})">+</button></div></div>${lines}</div>`
- }).join('')||'<p class="note">没有匹配的卡片</p>';
- $('catalog').scrollTop=scroll
+ const catalog=$('catalog'),scroll=catalog.scrollTop;
+ const html=ids.map(id=>{
+  const items=inventory.get(id)||[];
+  return reserve?items.filter(available).map(uid=>cardSquare(id,uid,items.length)).join(''):cardSquare(id,0,items.length)
+ }).join('');
+ catalog.innerHTML=html||'<p class="stockEmpty">'+(reserve&&!marking&&!remaining?(inventory.size?'全部心得卡已上场':'还没有心得卡')+'<br><button onclick="browseCards()">返回卡库添加</button>':'没有匹配的卡片')+'</p>';
+ catalog.scrollTop=scroll
 }
-$('only').onchange=()=>{if($('only').checked)showPicks();else{library();$('catalog').scrollTop=0}}
+function browseCards(){
+ marking=false;pending=0;$('only').checked=false;
+ library();$('catalog').scrollTop=0;draw()
+}
+$('only').onchange=()=>{pending=0;if($('only').checked){showPicks();draw()}else browseCards()}
 for(const id of ['quality','search'])$(id).oninput=()=>{library();$('catalog').scrollTop=0}
 function setStars(uid,v){before();s.pick[uid]=Number(v);library();draw()}
 function discard(uid){
  if(s.pins.includes(s.grid.indexOf(uid)))return pinWarning();
- before();delete s.pick[uid];s.grid=s.grid.map(x=>x===uid?0:x);
+ before();delete s.pick[uid];if(!copies(baseId(uid)).length)s.must=s.must?.filter(id=>id!==baseId(uid));s.grid=s.grid.map(x=>x===uid?0:x);
  draw();library()
 }
 function less(id){
@@ -526,12 +668,9 @@ function pick(id){
  before();let uid=id;
  while(s.pick[uid])uid+=100000;
  s.pick[uid]=1;
- const used=s.pos.flatMap(sq),free=cells.find(i=>s.open[i]&&!used.includes(i)&&!s.grid[i]);
- if(valid(s)&&free!==undefined)s.grid[free]=uid;
- else toast('已加入候选，可拖到卡片上替换，或自动排布择优上卡')
  draw();library()
 }
-function clearPool(){if(s.pins.length)return toast('请先在「固定位置」中全部解除，再清空卡库');before();s.pick={};s.grid.fill(0);$('only').checked=false;library();draw()}
+function clearPool(){if(s.pins.length)return toast('请先在「固定位置」中全部解除，再清空卡库');before();s.pick={};s.must=[];s.grid.fill(0);marking=false;$('only').checked=false;library();draw()}
 function modal(html){$('content').innerHTML=html;$('dialog').showModal()}
 function statValue(name,scales,v){
  if(scales)return valid(s)?'+'+stats.total:'总星数';
@@ -540,9 +679,9 @@ function statValue(name,scales,v){
 function attrTable(id){
  const [names,scales,levels]=cardAttributes[id];
  const active=new Set(copies(id).map(uid=>s.pick[uid]));
- return '<h4>相邻角色加成 · 每人每张</h4><p class="attrnote">对抗属性按芯盒总星数 × 1 计算，当前'+(valid(s)?stats.total+' 星':'布局未完成')+'。按默认倍率 1 估算，不含战斗特性。高亮行为已选副本的基础星。</p>'+
- '<table class="attrtable"><thead><tr><th>基础星</th>'+names.map(name=>'<th>'+name+'</th>').join('')+'</tr></thead><tbody>'+
- levels.map((row,i)=>'<tr class="'+(active.has(i+1)?'owned':'')+'"><td>★ '+(i+1)+'</td>'+row.map((v,j)=>'<td>'+statValue(names[j],scales[j],v)+'</td>').join('')+'</tr>').join('')+
+ return '<h4>相邻角色加成 · 每人每张</h4><p class="attrnote">对抗属性按芯盒总星数 × 1 计算，当前'+(valid(s)?stats.total+' 星':'布局未完成')+'。按默认倍率 1 估算，不含战斗特性。高亮行为已选副本的等级。</p>'+
+ '<table class="attrtable"><thead><tr><th>等级</th>'+names.map(name=>'<th>'+name+'</th>').join('')+'</tr></thead><tbody>'+
+ levels.map((row,i)=>'<tr class="'+(active.has(i+1)?'owned':'')+'"><td>'+(i+1)+'</td>'+row.map((v,j)=>'<td>'+statValue(names[j],scales[j],v)+'</td>').join('')+'</tr>').join('')+
  '</tbody></table>'+ (names.some(n=>['协同','积极'].includes(n))?'<p class="attrnote">协同、积极按 IntPercent 显示为配置值 × 100，面板取整待实测。</p>':'')
 }
 function adjacentStats(row){
@@ -554,11 +693,15 @@ function traitText(id){
  const entry=traitTable[id];
  if(!entry)return '无独立战斗特性';
  const [template,...tiers]=entry;
- return esc(template.replace(/\{(\d+)\}/g,(_,j)=>tiers[j]?.[Math.min(tiers[j].length-1,Math.floor(stats.logic/50))]??'待核实'))
+ return esc(template.replace(/\{(\d+)\}/g,(_,j)=>{
+  const value=normalParam(id,j,stats.logic);
+  if(value==null)return tiers[j]?.[0]??'待核实';
+  return +value.toFixed(3)+(tiers[j][0].endsWith('%')?'%':'')
+ }))
 }
 function info(id){
  const c=cards[id];
- modal('<h3 class="card-heading" style="'+color(c)+'"><span class="icon">'+cardIcon(id)+'</span>'+c.name+'</h3>'+tags[c.tag]+' · '+ranks[c.rank]+'卡 · 上限 '+(10+c.rank*5)+'★　#'+id+'<h4>摆放加成</h4>'+c.desc+attrTable(id)+'<h4>战斗特性 · 芯盒逻辑 '+stats.logic+'</h4>'+traitText(id)+'<p>按每 50 逻辑一档估算，不计入星数。</p><button class="primary" onclick="$(\'dialog\').close();pick('+id+')">'+(copies(id).length?'再增加一张':'加入候选')+'</button>')
+ modal('<h3 class="card-heading" style="'+color(c)+'"><span class="icon">'+cardIcon(id)+'</span>'+c.name+'</h3>'+tags[c.tag]+' · '+ranks[c.rank]+'卡 · 上限 '+(10+c.rank*5)+'★　#'+id+'<h4>摆放加成</h4>'+c.desc+attrTable(id)+'<h4>战斗特性 · 芯盒逻辑 '+stats.logic+'</h4>'+traitText(id)+'<p>普通效果按相邻逻辑档插值估算，未计策略胜利强化。</p><button class="primary" onclick="$(\'dialog\').close();pick('+id+')">'+(copies(id).length?'再增加一张':'加入候选')+'</button>')
 }
 // History stores layouts only. Recompute scores and validate against today's constraints.
 const archiveKey='virtualring.layouts.v1';
@@ -573,7 +716,7 @@ function layoutContext(state){
   const member=state.members?.[row[0]];
   return [row,member?.styleId,member?.base]
  });
- const sense=state.teamSense??state.roles.reduce((sum,r)=>sum+r[2],0);
+ const sense=teamPerception(state);
  return {base,size,group:JSON.stringify([state.board,team,sense,state.pick,base.open.map(Number).join(''),size])}
 }
 function layoutId(state){
@@ -586,7 +729,7 @@ function restoreCandidate(state,entry,ctx){
     ctx.base.open.some((v,i)=>v&&!open[i])||!Array.isArray(pos)||!valid({...state,open},pos)||
     !matchesInventory(state,grid)||grid.some((id,i)=>id!==0&&(!Number.isSafeInteger(id)||!open[i]||pos.some(p=>sq(p).includes(i)))))return;
  const route=unlockRoute(state.board,open,ctx.base.steps);
- if(!route.legal)return;
+ if(!route.legal||!meetsTraits(state,grid))return;
  return {...state,grid:grid.slice(),pos:pos.slice(),open:open.slice(),steps:route.steps,planned:route.steps.slice(ctx.base.steps.length),expand:0}
 }
 function historyFor(state){
@@ -690,21 +833,21 @@ function startNewRound(){
  s=startBoard({grid:cells.map(()=>0),deep:s.deep,objective:s.objective,pick:{},roles:[],members:{},n:0},s.board);
  archive=[];volatileArchive=false;
  try{localStorage.removeItem(archiveKey);localStorage.removeItem(key)}catch{volatileArchive=true}
- $('only').checked=false;$('quality').value='0';$('search').value='';$('progress').textContent='';
+ marking=false;$('only').checked=false;$('quality').value='0';$('search').value='';$('progress').textContent='';
  $('dialog').close();render();$('catalog').scrollTop=0;
  toast(volatileArchive?'新一局已开始，浏览器存储清理失败':'新一局已开始')
 }
 // End layout history
 function run(){
  if(worker){if(worker.hasLayout)saveLayout();stop();return}
- if(!s.n)return toast('请先从角色池选择上阵角色');
+ if(!s.n)return toast('请先加入队员并勾选至少一名上场人员');
  const {open:origin,steps:previous,expand:extra}=planningBase(s),opened=origin.filter(Boolean).length;
  if(!Object.keys(s.pick).length&&!extra)return toast('请先在心得卡库里选择卡片');
  const need=4*s.n+Math.max(s.pins.length,!extra&&Object.keys(s.pick).length?1:0);
  if(opened+extra<need)return toast('至少需要 '+need+' 格，请再增加 '+(need-opened-extra)+' 个可解锁格');
  if(!extra&&!valid(s))return toast('没有足够的 2×2 区域，请填写可解锁格数');
 
- if(!$('hiddenPicks').hidden)showPicks();
+ marking=false;pending=0;showPicks();
  const initial=stats.total;before();action='move';draw();
  const source=['data','attributes','roleCode','fit','engine','worker'].map(k=>$(k).textContent).join('\n');
  const url=URL.createObjectURL(new Blob([source],{type:'text/javascript'}));
@@ -714,8 +857,8 @@ function run(){
  w.onmessage=e=>{
   if(w!==worker)return;
   const d=e.data;
-  if(d.error){stop();toast(d.error);draw();return}
-  if(!matchesInventory(s,d.g)){
+  if(d.error){stop();draw();$('progress').textContent=d.error;modal('<h3>无法完成排布</h3><p>'+esc(d.error)+'</p><p>已保留原棋盘。</p>');return}
+  if(!matchesInventory(s,d.g)||!meetsTraits(s,d.g)){
    stop();toast('排布与已选卡片不一致，已保留原布局');draw();return
   }
   if(extra){
@@ -736,7 +879,7 @@ function run(){
  w.onerror=e=>{stop();draw();toast('计算异常，请检查浏览器是否允许本地 Worker')};
  w.postMessage(s)
 }
-document.addEventListener('keydown',e=>{if(e.key==='Escape'){cancelGesture();pending=0;selected=-1;draw()}});
+document.addEventListener('keydown',e=>{if(e.key==='Escape'){cancelGesture();pending=0;selected=-1;library();draw()}});
 bindPanel();
 render();
 modal(`<section class="start-notice">

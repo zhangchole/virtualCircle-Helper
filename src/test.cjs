@@ -1,5 +1,5 @@
 const fs=require('node:fs'),assert=require('node:assert/strict');
-const src=['data','attributes','panel','fit','engine','solver'].map(f=>fs.readFileSync(__dirname+'/'+f+'.js','utf8')).join('\n');
+const src=['data','attributes','panel','curves','fit','engine','solver'].map(f=>fs.readFileSync(__dirname+'/'+f+'.js','utf8')).join('\n');
 const test=Function('assert',src+'\nreturn {valid,makeScorer,solve,cards,boards,roleSets,cells,sq,canUnlock,unlockRoute,planningBase}') (assert);
 const {valid,makeScorer,solve,cards,boards,roleSets,cells,sq,canUnlock,unlockRoute,planningBase}=test;
 function sample(board,pos,units,lv=1,logic=0,sense=0,will=0){
@@ -207,7 +207,7 @@ duplicateState.members={R:{base:[115,1592,100,100,113,125,123,215]}};
 const adjacent=makeScorer(duplicateState)(duplicateState.grid,duplicateState.pos,true);
 assert.equal(adjacent.traits,1);
 assert.equal(adjacent.rows.filter(t=>t.active).length,2);
-assert.equal(score(13001,[2],{34:92101}).traits,0);
+assert.equal(score(13001,[2],{34:92101}).traits,1);
 assert.equal(score(13001,[2],{34:93303}).traits,1);
 const checkPanel=Function('s','stats',src+'\nreturn playerDetails(0)');
 const vals=checkPanel(duplicateState,adjacent).values;
@@ -364,3 +364,132 @@ afterKeep.setKept(held[0],false);
 assert.equal(afterKeep.historyFor(team).length,5);
 assert(!afterKeep.historyFor(team).some(e=>e.kept));
 console.log('Kept layout survived repeated searches, eviction and reload')
+
+const {normalParam,normalStrength,traitCurves,makeFitModel}=Function(src+';return {normalParam,normalStrength,traitCurves,makeFitModel}')();
+assert.equal(Object.keys(traitCurves).length,43);
+assert.equal(Object.values(traitCurves).flatMap(Object.keys).length,51);
+assert.equal(normalParam(92301,0,25),2.0625);
+assert.equal(normalParam(92103,0,25),412);
+assert.equal(normalParam(93202,0,1200),30);
+assert.equal(normalParam(93202,0,9999),30);
+assert(normalStrength(93206,2400)>normalStrength(93206,1200));
+for(const id of Object.keys(traitRows)){
+ for(const logic of [0,25,162,1200,2490,3000,9000]){
+  const scale=normalStrength(id,logic);
+  assert(Number.isFinite(scale)&&scale>0&&scale<=1);
+ }
+ for(const [j,nodes] of traitRows[id].slice(1).entries()){
+  if(new Set(nodes).size===1){assert.equal(normalParam(id,j,0),null);continue}
+  nodes.forEach((n,i)=>assert(Math.abs(normalParam(id,j,50*i)-parseFloat(n))<=(id==='93302' ? .51 : .051)));
+ }
+}
+// Isolate a passive: same board, same links, no change to the panel or total stars.
+function passiveDelta(id,block,logic=1200){
+ const st=sample(13001,[0],{2:id},1,logic);
+ st.members={R:{base:[110,1600,100,100,100,100,100,block]}};
+ const f=makeFitModel(st,boards[13001],logic);
+ const evalTrait=ids=>f(st.grid,st.pos,[],new Uint8Array(36),30,900,new Set(ids),true);
+ const off=evalTrait([]),on=evalTrait([id]);
+ assert.deepEqual(on.result[0].totals,off.result[0].totals);
+ return on.utility-off.utility
+}
+assert.equal(passiveDelta(93101,0),0);
+assert(passiveDelta(93101,800)>passiveDelta(93101,100));
+assert(passiveDelta(92101,800)>passiveDelta(92101,100));
+assert.equal(passiveDelta(92104,800),0);
+assert(passiveDelta(94101,100,1200)>passiveDelta(94101,100,0));
+console.log('Normal trait curves, trigger relevance, team effects and panel isolation passed')
+
+const {meetsTraits,teamPerception,baseId}=Function(src+';return {meetsTraits,teamPerception,baseId}')();
+function checkMust(st,feasible){
+ let end;
+ solve(st,d=>{
+  end=d;
+  if(d.error)return;
+  assert(meetsTraits(st,d.g,d.pos));
+  assert(valid({...st,open:d.open},d.pos));
+  assert(matchesInventory(st,d.g));
+  assert(unlockRoute(st.board,d.open).legal);
+  assert(d.g.every((uid,i)=>!uid||d.open[i]&&!d.pos.flatMap(sq).includes(i)));
+  const detail=makeScorer(st)(d.g,d.pos,true);
+  for(const id of st.must)assert(detail.rows.some(r=>r.cardId===id&&r.active));
+  if(d.backup)assert(meetsTraits(st,d.backup.g,d.backup.pos))
+ });
+ assert(feasible?end.done:!!end.error,JSON.stringify(end))
+}
+const req=sample(14002,[7],{15:92101,22:93303});
+Object.assign(req,{pins:[],must:[92101,93303],open:boards[14002].open.slice(),expand:0});
+checkMust(req,false); // Only 22 free and special, remote from 7.
+req.expand=1;checkMust(req,true); // Unlock B1, leave one card at E4.
+req.pins=[15];checkMust(req,false);
+req.pick[192101]=2;checkMust(req,true);
+req.pins=[22];checkMust(req,true);
+req.pins=[];req.expand=0;req.must=[93303];checkMust(req,true);
+req.must=[92101];checkMust(req,true);
+for(const objective of ['fit','stars']){
+ const st=structuredClone(rerun);
+ Object.assign(st,{objective,deep:0.12,must:[92301,93202,92104,93303,93302],pins:[],rolePins:{}});
+ checkMust(st,true);
+ st.must=[...new Set(Object.keys(st.pick).map(baseId).filter(id=>cards[id].battle))];
+ checkMust(st,true);
+ st.pick[92404]=1;st.pick[94101]=1;
+ st.must.push(92404,94101);
+ checkMust(st,false)
+}
+const sub=sample(14003,[7],{9:92101},1,180,250,100);
+sub.bench=['A','B'];sub.members={A:{actual:[800,100,900]},B:{actual:[600,260,1200]}};
+assert.equal(teamPerception(sub),610);
+const partial=makeScorer(sub)(sub.grid,sub.pos,true);
+assert.equal(partial.logic,180);assert.equal(partial.rows[0].bonus,2);
+sub.teamSense=0;assert.equal(teamPerception(sub),0);
+sub.teamSense=null;sub.board=13002;assert.equal(teamPerception(sub),250);
+console.log('Required traits, remote activation, pinned duplicates, bench perception and active-only logic passed')
+
+// Six card slots remain. B2:C3 covers two special cells and only E4 remains.
+// C2:D3 would change coverage, so pin the role and verify the geometric failure.
+const few=sample(14002,[7],{15:92101,22:93303});
+Object.assign(few,{open:boards[14002].open.slice(),pins:[],must:[92101,93303]});
+assert.equal(few.open.filter(Boolean).length-4,6);
+let message;
+solve(few,d=>message=d.error);
+assert.match(message,/特性格/);
+assert(!meetsTraits({...few,must:[93303]},cells.map(i=>i===15?93303:0),[7]));
+assert(meetsTraits({...few,must:[92101]},cells.map(i=>i===22?92101:0),[7]));
+assert(meetsTraits({...few,must:[93303]},cells.map(i=>i===22?93303:0),[7]));
+console.log('Ordinary spaces cannot substitute for special squares, even for 93303')
+
+for(const id of [93302,93202,93303]){
+ const far=sample(13001,[2],{34:id});
+ Object.assign(far,{must:[id],pins:[34]});
+ const detail=makeScorer(far)(far.grid,far.pos,true);
+ assert.equal(detail.linked,0);
+ assert.equal(detail.traits,1);
+ checkMust(far,true)
+}
+// Exercise the same checkbox handler as the inline roster.
+const lineupCode=['repair','syncTeam','teamNames','setStarter'].map(name=>{
+ const start=appText.indexOf('function '+name+'(');
+ return appText.slice(start,appText.indexOf('\n}',start)+2)
+}).join('\n');
+const controlsFor=Function('s','$','before','render','toast',src+'\n'+lineupCode+'\nreturn {teamNames,setStarter}');
+const teamState=sample(14002,[0,14,28],{2:93202});
+teamState.roles=[['A',50,100,100],['B',250,200,200],['C',400,300,300]];
+Object.assign(teamState,{fixed:false,rolePins:{A:0,C:28},pins:[],must:[93202],members:Object.fromEntries(teamState.roles.map(([n,...actual])=>[n,{actual}]))});
+const noop=()=>{};
+const ui=controlsFor(teamState,()=>({querySelectorAll:()=>[]}),noop,noop,noop);
+function toggle(k,checked,names){
+ ui.setStarter(k,{checked});
+ assert.deepEqual(ui.teamNames(),['A','B','C']);
+ assert.deepEqual(teamState.roles.map(r=>r[0]),names);
+ assert.equal(teamState.n,names.length);
+ assert.equal(teamPerception(teamState),600);
+ assert(valid(teamState));
+ if(names.length)checkMust(teamState,true)
+}
+toggle(0,false,['B','C']);
+assert.deepEqual(teamState.rolePins,{C:28});
+toggle(1,false,['C']);
+toggle(0,true,['A','C']);
+assert.equal(makeScorer(teamState)(teamState.grid,teamState.pos,true).logic,450);
+toggle(1,true,['A','B','C']);
+console.log('Remote traits and inline PvP lineup 3 → 2 → 1 → 2 → 3 passed')

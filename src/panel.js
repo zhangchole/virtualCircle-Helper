@@ -108,13 +108,13 @@ function panelHTML(k,d){
  (base?'相邻心得卡 '+links.length+' 张 · 绿色为相对基础值的增量':'请点击「战斗属性」填写面板数值')+'</div>'
 }
 function editBase(k){
- const v=baseStats(k);
- modal('<h3>'+esc(s.roles[k][0])+' · 基础属性</h3><p>请填写角色当前未加成的面板数值。</p><div class="basegrid">'+fields.map((n,i)=>'<label>'+n+'<input type="number" id="base'+i+'" min="0" max="999999" value="'+(v?.[i]??'')+'"></label>').join('')+'</div><p class="attrnote" id="baseError">排布后只叠加芯盒与心得卡效果。</p><button onclick="saveBase('+k+',true)">清空数值</button><button class="primary" onclick="saveBase('+k+',false)">应用基础属性</button>')
+ const v=s.members[teamNames()[k]].base;
+ modal('<h3>'+esc(teamNames()[k])+' · 基础属性</h3><p>请填写角色当前未加成的面板数值。</p><div class="basegrid">'+fields.map((n,i)=>'<label>'+n+'<input type="number" id="base'+i+'" min="0" max="999999" value="'+(v?.[i]??'')+'"></label>').join('')+'</div><p class="attrnote" id="baseError">排布后只叠加芯盒与心得卡效果。</p><button onclick="saveBase('+k+',true)">清空数值</button><button class="primary" onclick="saveBase('+k+',false)">应用基础属性</button>')
 }
 function saveBase(k,reset){
  const v=fields.map((_,i)=>$('base'+i).valueAsNumber);
  if(!reset&&!v.every(x=>Number.isInteger(x)&&x>=0&&x<=999999)){$('baseError').textContent='请填写全部 8 个基础值，使用 0 至 999999 的整数。';return}
- before();s.members[s.roles[k][0]].base=reset?null:v;
+ before();s.members[teamNames()[k]].base=reset?null:v;
  $('dialog').close();render()
 }
 function hideTip(){$('roleTip').hidden=true}

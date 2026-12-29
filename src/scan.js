@@ -208,7 +208,7 @@ async function scanCards({w,h,data:d}){
 let scanVersion=0;
 function openScan(k=null){
  const statsMode=k!==null;
- const label=statsMode?esc(s.roles[k][0])+' · 识别属性':'识别心得卡';
+ const label=statsMode?esc(teamNames()[k])+' · 识别属性':'识别心得卡';
  const note=statsMode?'请截取未加成面板，保留养成属性和四个彩色对抗图标。只读主数值，不叠加绿色括号。':'截取棋盘、卡栏或商店，保留右上角图标和底部色条。商店中未购买的卡请手动排除。';
  const version=++scanVersion;
  modal('<section id="reader"><h3>'+label+'</h3><p>'+note+'</p><input hidden id="shotFile" type="file" accept="image/png,image/jpeg,image/webp"><button id="dropShot">选择截图 · 拖入图片或按 Ctrl + V</button><p id="scanMsg" role="status">仅在本机识别，确认前不会修改阵容。</p><div id="review"></div></section>');
@@ -260,7 +260,7 @@ function reviewStats(k,px,{values,x,y,u}){
   for(const input of inputs)if(!input.reportValidity())return;
   const v=inputs.map(el=>el.valueAsNumber);
   before();
-  const m=s.members[s.roles[k][0]];
+  const m=s.members[teamNames()[k]];
   m.actual=[v[1],v[2],v[0]];m.base=v.slice(3);
   syncTeam(s,s.roles.map(r=>r[0]));
   $('dialog').close();render()
@@ -268,7 +268,7 @@ function reviewStats(k,px,{values,x,y,u}){
 }
 function reviewCards(px,hits){
  if(!hits.length){$('scanMsg').textContent='未找到完整心得卡，请检查色条和图标是否完整，或换用原图。';return}
- $('scanMsg').textContent='识别到 '+hits.length+' 张。请核对缩略图和卡名，橙色行需重点检查。结算星数不作基础星，新卡默认 1 星。';
+ $('scanMsg').textContent='识别到 '+hits.length+' 张。请核对缩略图和卡名，橙色行需重点检查。结算星数不作为等级，新卡默认 1 级。';
  const options=Object.entries(cards).map(([id,c])=>'<option value="'+id+'">'+esc(c.name)+'</option>').join('');
  $('review').innerHTML='<div id="scanRows"></div><div class="line"><select id="scanPolicy" aria-label="导入方式"><option value="merge">补齐缺少的数量</option><option value="append">全部追加</option><option value="replace">替换已选卡库</option></select><span id="shotCount"></span></div><button id="applyShot" class="primary">确认导入</button>';
  const rows=$('scanRows');
@@ -309,7 +309,7 @@ function reviewCards(px,hits){
     pick[uid]=1
    }
   }
-  before();s.pick=pick;s.grid=s.grid.map(uid=>pick[uid]?uid:0);
+  before();s.pick=pick;s.must=s.must?.filter(id=>copies(id).length);s.grid=s.grid.map(uid=>pick[uid]?uid:0);
   $('dialog').close();showPicks();draw()
  }
 }

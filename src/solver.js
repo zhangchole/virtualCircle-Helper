@@ -56,6 +56,60 @@ function solve(s,report){
  if(!sets.length)return report({error:'没有能容纳所有角色的 2×2 区域，请增加可解锁格数或减少上阵人数。'});
  const k=Math.min(free,pool.length);
  const slots=(pos,open)=>{const used=pos.flatMap(sq);return cells.filter(i=>open[i]&&!seed[i]&&!used.includes(i))};
+ // A mandatory trait needs one physical copy.
+ const must=[...new Set(s.must||[])],special=boards[s.board].special;
+ const constrained=must.length>0;
+ const fail=msg=>report({error:'无法同时激活所选特性。'+msg});
+ if(constrained){
+  const available=Object.keys(s.pick).map(baseId);
+  if(must.some(id=>!cards[id]?.battle||!available.includes(id)))return fail('请检查已选心得卡。');
+  if(must.length>size-4*s.n)return fail('角色占位后只剩 '+(size-4*s.n)+' 个卡位，需要 '+must.length+' 个。');
+  if(must.length>special.filter(Boolean).length)return fail('整个芯盒只有 '+special.filter(Boolean).length+' 个特性格。');
+ }
+ const missing=must.filter(id=>!pins.some(i=>baseId(seed[i])===id&&traitActive(id,special[i])));
+ const blockedTraits=missing.filter(id=>!pool.some(uid=>baseId(uid)===id));
+ if(blockedTraits.length)return fail(blockedTraits.map(id=>cards[id].name).join('、')+' 已全部固定在普通格，请解除固定或增加同名卡。');
+ function needSeats(pos,open){
+  const used=pos.flatMap(sq);
+  const seats=cells.filter(i=>special[i]&&open[i]&&!used.includes(i)&&!seed[i]);
+  return seats.length>=missing.length?seats:null
+ }
+ let maxSpecial=0;
+ function firstFeasible(){
+  const seen=new Set();
+  for(const pos of sets){
+   const key=pos.slice().sort((a,b)=>a-b).join(',');
+   if(seen.has(key))continue;
+   seen.add(key);
+   const occupied=pos.flatMap(sq);
+   const room=extra-[...occupied,...pins].filter(i=>!s.open[i]).length;
+   if(room<0)continue;
+   // Already open special cells are interchangeable. Enumerate only the
+   // remaining locked ones and check that a connected unlock route exists.
+   const seats=cells.filter(i=>special[i]&&!occupied.includes(i)&&!seed[i]);
+   const locked=seats.filter(i=>!s.open[i]);
+   const ready=seats.length-locked.length;
+   maxSpecial=Math.max(maxSpecial,must.length-missing.length+ready+Math.min(room,locked.length));
+   const need=Math.max(0,missing.length-ready);
+   if(need>room||need>locked.length)continue;
+   if(!extra)return {pos,open:s.open};
+   const chosen=[];
+   function search(first){
+    if(chosen.length===need)return regions(s.open,pos,size,false,pins.concat(chosen)).next().value;
+    for(let i=first;i<=locked.length-(need-chosen.length);i++){
+     chosen.push(locked[i]);const open=search(i+1);chosen.pop();
+     if(open)return open
+    }
+   }
+   const open=search(0);
+   if(open)return {pos,open}
+  }
+ }
+ const witness=constrained?firstFeasible():null;
+ if(constrained&&!witness){
+  if(maxSpecial<must.length)return fail('需要 '+must.length+' 个特性格，当前格数和固定位置下最多可用 '+maxSpecial+' 个。普通格不能激活特性。');
+  return fail('已检查所有允许的角色位置、特性格和开格路径。可增加可解锁格数、解除固定位置或减少必选特性。')
+ }
  // Copies with the same card and base stars are interchangeable during search.
  const buckets=new Map();
  for(const uid of pool){
@@ -99,13 +153,17 @@ function solve(s,report){
   capacity=plans.length*perLayout;
   if(!plans.length)return report({error:'按当前开格次数无法连通角色位，请增加可解锁格数。'})
  }else if(extra)capacity=0;
- let backup,best=-1,bg,bp,n=0,then=performance.now(),bo,active=s.open,score=makeScorer(s);
+ let backup,best=-1,bg,bp,n=0,rejected=0,then=performance.now(),bo,active=s.open,score=makeScorer(s);
  function update(done=false){
   const now=performance.now();
-  if(!done&&now-then<200)return;
+  if(!bg||(!done&&now-then<200))return;
   then=now;report({g:bg,pos:bp,open:bo,backup,n,best,done,exact,capacity,elapsed:(now-start)/1000})
  }
  function trial(g,pos){
+  if(constrained&&!meetsTraits(s,g)){
+   if((++rejected&2047)===0)update();
+   return -Infinity
+  }
   const v=score(g,pos);
   if(v>best){best=v;bg=g.slice();bp=pos.slice();bo=active}
   if((++n&2047)===0)update();
@@ -117,10 +175,21 @@ function solve(s,report){
   if(active)trial(s.grid,s.pos);
   active=s.open
  }
+ // Score a complete feasible layout before any timed/heuristic exploration.
+ if(witness){
+  active=witness.open;
+  const seats=needSeats(witness.pos,active),g=seed.slice();
+  for(const id of missing)g[seats.pop()]=pool.find(uid=>baseId(uid)===id);
+  const rest=pool.filter(uid=>!g.includes(uid));
+  for(const i of slots(witness.pos,active))if(!g[i]&&rest.length)g[i]=rest.pop();
+  trial(g,witness.pos);
+  then=-Infinity;update()
+ }
  const rand=m=>Math.floor(Math.random()*m);
  if(exact){
   for(const {pos,open} of plans||layouts()){
    active=open;
+   if(constrained&&!needSeats(pos,open))continue;
    const spots=slots(pos,open),g=seed.slice();
    const used=groups.map(()=>0);
    function place(first,left){
@@ -213,11 +282,23 @@ function solve(s,report){
      else {const plan=plans[rand(plans.length)];pos=plan.pos;active=plan.open}
     }
    }
+   let seats;
+   if(constrained){
+    seats=needSeats(pos,active);
+    if(!seats){
+     const fallback=parent||witness;
+     pos=fallback.pos;active=fallback.open;seats=needSeats(pos,active)
+    }
+   }
    const spots=shuffle(slots(pos,active)),g=seed.slice();
    const order=shuffle(pool.slice());
+   if(constrained){
+    shuffle(seats);
+    for(const id of missing)g[seats.pop()]=order.find(uid=>baseId(uid)===id)
+   }
    if(parent){
     const remove=mode===1?3+rand(4):rand(3);
-    for(const j of spots.slice(remove))g[j]=parent.g[j];
+    for(const j of spots.slice(remove))if(!g[j]&&parent.g[j]&&!g.includes(parent.g[j]))g[j]=parent.g[j];
    }
    const rest=order.filter(id=>!g.includes(id));
    let count=g.filter(Boolean).length-pins.length;
@@ -287,6 +368,7 @@ function solve(s,report){
   const alt=elite.find(e=>e.pos.join()!==bp.join()||e.open.some((v,i)=>v!==bo[i]));
   if(alt)backup={g:alt.g,pos:alt.pos,open:alt.open}
  }
+ if(!bg&&constrained)return fail("未找到符合条件的布局。");
  if(!bg)return report({error:'没有符合开格顺序及固定位置的排布，请增加可解锁格数。'});
  update(true)
 }
