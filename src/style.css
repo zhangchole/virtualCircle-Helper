@@ -151,8 +151,6 @@ dialog{color:var(--ink);border:0;border-radius:18px;width:min(540px,92%);max-hei
 @media(max-width:480px){.attrtable,.attrtable th{font-size:11px}dialog{padding:18px}}
 .board:not(.moving) .tile.shut:not(.unlockable){cursor:not-allowed}
 .tile.origin:not(.filled){border:1px solid #ada4ef}
-#route{background:#fff;border:1px solid var(--edge);border-radius:10px;margin-top:6px;padding:10px 13px}
-#steps{color:#535574;line-height:1.9;padding-top:6px}
 #presets{margin-bottom:16px}#presets select{flex:1}#presets button{font-size:15px;color:var(--v)}
 #basebuttons{display:flex;align-items:center;gap:4px;flex-wrap:wrap;margin:10px 0 16px;font-size:12px;color:var(--muted)}
 #basebuttons button{font-size:12px;max-width:100px;overflow:hidden;text-overflow:ellipsis;padding:4px 6px;color:#5d42bc;background:#f4f2ff}
@@ -200,14 +198,7 @@ dialog{color:var(--ink);border:0;border-radius:18px;width:min(540px,92%);max-hei
 .training input::placeholder{font-size:11px;color:#898ba0}
 #expand{width:75px;text-align:center;font-size:13px}
 #expandNote{margin:5px 0 12px}
-#planRoute{background:#f1eeff;color:#5338ae;font-size:13px;padding:10px 14px;line-height:1.7;border:1px solid #dcd5ff;border-radius:10px;margin-top:6px}
 #summary{flex-wrap:wrap}
-#planRoute:not([hidden]){display:flex;align-items:center;gap:13px}
-#planRoute small{color:#675f84}
-.miniRoute{display:grid;grid-template-columns:repeat(6,1fr);gap:2px;flex:0 0 118px}
-.miniRoute span{aspect-ratio:1;background:#3b3659;border-radius:3px;color:white;font:bold 11px/18px Arial;text-align:center}
-.miniRoute .prior{background:#d2c9f6}
-.miniRoute .next{background:#6542db}
 .tile.role:has(.pinned){cursor:pointer;box-shadow:inset 0 0 0 3px #ffe08b}
 .tile.role .pinned{left:4%;top:auto;bottom:4%;background:#ffdf81;color:#482679}
 
@@ -278,3 +269,122 @@ dialog:has(.start-notice){width:min(440px,92%)}
  .planner #objective{grid-column:1 / 3}
 }
 .start-notice .primary{margin-top:8px;height:40px}
+
+#savedLayouts{padding:5px 10px;min-height:30px;color:#eeeaff;background:#ffffff12;border:1px solid #ffffff42;border-radius:8px;font-size:13px}
+#savedLayouts:hover{background:#ffffff26}
+.snapTabs{position:relative;display:grid;grid-auto-flow:column;grid-auto-columns:max(54px,calc((100% - 20px)/5));gap:5px;overflow-x:auto;padding-bottom:4px}
+.snapTabs button{display:grid;justify-items:center;line-height:1.5;font-size:12px;padding:6px 0;height:auto;color:#635f7e}
+.snapTabs b{font-size:15px}
+.snapTabs button[aria-pressed=true]{background:#603ee1;color:white;border-color:#603ee1}
+.snapMeta,.snapActions,#content:has(.snapGrid) small{font-size:13px;color:#666282}
+.snapMeta{margin:8px 0}
+.snapGrid{display:grid;grid-template:repeat(6,1fr)/repeat(6,1fr);container-type:inline-size;gap:3px;padding:6px;margin:auto;width:min(100%,43vh,372px);aspect-ratio:1;background:#27263e;border-radius:10px}
+.snapGrid>div{display:grid;place-content:center;text-align:center;background:#36354b;color:#9795ae;font-size:clamp(9px,3cqw,12px);line-height:1.24;border-radius:4px;overflow:hidden}
+.snapGrid .snapEmpty{background:#d1d4e0;color:#686883}
+.snapGrid .snapCard{background:white;color:#202032;grid-template-columns:100%;grid-template-rows:1fr auto}
+.snapCard span{align-self:center}
+.snapCard b{background:var(--tone);padding:1px}
+.snapGrid .snapRole{position:relative;isolation:isolate;grid-column-end:span 2!important;grid-row-end:span 2!important;display:flex;align-items:flex-end;color:white}
+.snapRole b{width:100%;background:#5036ae;padding:2px}
+.snapActions{display:flex;align-items:center;justify-content:space-between;margin:12px 0}
+.snapActions button{width:auto;min-height:36px;padding:5px 16px}
+#content:has(.snapGrid) details{font-size:14px;margin-bottom:10px}
+@media(max-width:480px){.boardhead #total span{display:none}#savedLayouts{font-size:12px;padding:4px 6px}.snapTabs button{font-size:11px}}
+
+#newRound{margin-left:auto;padding:5px 12px;font-size:14px;white-space:nowrap}
+#startRound{background:#ae2944;color:white;border-color:#ae2944}
+#keepLayout[aria-pressed=true]{background:#fff3ca;border-color:#eac565;color:#795511}
+@media(max-width:420px){.top .brand{font-size:16px;gap:6px}.top .brand svg{width:27px}#newRound{font-size:13px;padding:4px 8px}}
+/* Desktop: keep search controls in view even with three members. */
+@media(min-width:981px){
+ .wrap{width:min(1480px,97%)}
+ .top{height:clamp(46px,7vh,62px)}
+ .layout{--gap:clamp(8px,1vw,16px);--available:calc(100dvh - clamp(46px,7vh,62px) - 21px);gap:var(--gap);grid-template-columns:minmax(292px,1.12fr) minmax(379px,1.52fr) minmax(252px,.96fr);padding-top:10px}
+ .left,.right{position:sticky;top:10px;max-height:var(--available);display:flex;flex-direction:column}
+ .left{container-type:inline-size}
+ .right{height:min(830px,var(--available))}
+ .right .catalog{flex:1;min-height:0;height:auto}
+ .left h2,.right h2{font-size:16px;padding:clamp(8px,1.25vh,14px) 13px;gap:7px}
+ .left .body{display:flex;flex-direction:column;min-height:0;padding:0}
+ .teamEditor{min-height:0;overflow-y:auto;scrollbar-width:thin;padding:12px 13px 10px}
+ .presetRow{display:flex;align-items:center;gap:12px;margin-bottom:12px}
+ #presets{margin:0;flex:1;min-width:0}
+ #presets>*{height:34px;padding:4px 9px}
+ #pool{grid-template-columns:repeat(4,minmax(0,1fr));gap:5px;margin:6px 0 12px}
+ #pool button{padding:0;height:clamp(28px,3.85vh,36px);font-size:13px}
+ #players{margin:0;display:grid;gap:7px}
+ #players p{margin:0}
+ .member{display:grid;grid-template-columns:1.18fr 1fr;column-gap:10px;row-gap:5px;margin:0;padding:8px}
+ .member .stylePicker{margin:0;font-size:0;gap:0;grid-column:1}
+ .member .stylePicker select{height:30px;padding:2px 3px}
+ .member .line{min-width:0}
+ .member .line b{font-size:13px;white-space:nowrap}
+ .member .line button{padding:1px 4px;line-height:20px}
+ .training{margin:0;grid-area:1 / 2 / 3 / 3;gap:4px}
+ .training label{gap:5px}
+ .training input{height:30px;font-size:14px;padding:0}
+ .searchSetup{flex:none;display:grid;grid-template-columns:1fr 1fr 1.15fr;gap:5px 8px;padding:10px 13px 12px;border-top:1px solid var(--edge);background:#fcfcff}
+ .searchSetup hr{display:none}
+ .searchSetup .line{display:grid;gap:4px;min-width:0;grid-row:1;grid-template-columns:100%}
+ .searchSetup #teamSense,.searchSetup #deep,.searchSetup #expand{width:100%;height:34px;padding:3px 5px;text-align:left}
+ .searchSetup #attr,.searchSetup .attrnote{grid-column:1/-1;margin:0;line-height:1.45}
+ .searchSetup #attr{grid-row:2}
+ .searchSetup .attrnote{font-size:12px}
+ .boardpane{padding:10px 4%}
+ .boardhead{padding-bottom:7px;margin-bottom:8px}
+ .legend{margin-top:7px}
+ .board{max-width:min(540px,max(282px,100dvh - 245px))}
+ .planner:has(#progress:not(:empty))+.boardpane .board{max-width:min(540px,max(270px,100dvh - 280px))}
+ .right h2{gap:5px;white-space:nowrap}
+ .right .filters{padding:10px}
+ .right .catalog{padding-inline:9px}
+ .right .note{padding:8px 3px}
+ @container(max-width:370px){
+  .teamEditor,.searchSetup{padding-inline:9px}
+  .member{padding:6px;column-gap:6px}
+  .member .line button span{display:none}
+  .member .line b{font-size:12px}
+  #pool button{font-size:12px}
+  .searchSetup label{font-size:12px}
+  .searchSetup{gap:4px}
+  .searchSetup #deep{font-size:12px;padding-inline:1px}
+ }
+}
+@media(min-width:981px) and (max-width:1200px){
+ .right h2{font-size:14px;padding-inline:8px;gap:4px}
+ .right h2 i{display:none}
+ .right h2 button{padding:3px 4px;font-size:11px}
+ .right #selected{font-size:11px}
+ .right .cardrow{gap:4px}
+ .right .catalog{padding-inline:6px}
+ .right .seg button{padding-inline:3px}
+ .planner .boardtools{gap:3px;grid-template-columns:minmax(100px,2fr) 38px 38px minmax(96px,1.7fr) minmax(75px,1.45fr);font-size:12px}
+ .planner #objective,.planner #go{font-size:12px}
+}
+@media(min-width:981px) and (max-height:800px){
+ .teamEditor{padding-block:8px}
+ .presetRow{margin-bottom:7px}
+ #presets>*{height:30px}
+ #pool{margin:4px 0 8px;gap:4px}
+ #players{gap:5px}
+ .member{padding-block:5px;row-gap:3px}
+ .member .stylePicker select,.training input{height:28px}
+ .searchSetup{padding-block:7px;row-gap:3px}
+ .searchSetup #teamSense,.searchSetup #expand,.searchSetup #deep{height:30px}
+}
+@media(min-width:981px) and (max-height:680px){
+ .left h2,.right h2{padding-block:6px}
+ #pool{grid-template-columns:repeat(5,minmax(0,1fr))}
+ #pool button{height:25px;font-size:12px}
+ .searchSetup #senseHint{display:none}
+ .member{padding-block:4px}
+}
+
+@media(min-width:981px) and (max-height:610px){
+ .teamEditor{display:flex;flex-direction:column}
+ #pool{min-height:27px;overflow-y:auto;scrollbar-width:thin;flex:0 1 auto}
+ .teamEditor>*:not(#pool){flex:none}
+ .left h2{font-size:14px;padding-block:3px}
+ .presetRow{margin-bottom:4px}
+ .searchSetup #expandNote{font-size:11px}
+}

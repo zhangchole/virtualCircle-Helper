@@ -99,11 +99,11 @@ function solve(s,report){
   capacity=plans.length*perLayout;
   if(!plans.length)return report({error:'按当前开格次数无法连通角色位，请增加可解锁格数。'})
  }else if(extra)capacity=0;
- let best=-1,bg,bp,n=0,then=performance.now(),bo,active=s.open,score=makeScorer(s);
+ let backup,best=-1,bg,bp,n=0,then=performance.now(),bo,active=s.open,score=makeScorer(s);
  function update(done=false){
   const now=performance.now();
   if(!done&&now-then<200)return;
-  then=now;report({g:bg,pos:bp,open:bo,n,best,done,exact,capacity,elapsed:(now-start)/1000})
+  then=now;report({g:bg,pos:bp,open:bo,backup,n,best,done,exact,capacity,elapsed:(now-start)/1000})
  }
  function trial(g,pos){
   const v=score(g,pos);
@@ -284,6 +284,8 @@ function solve(s,report){
    stale=best>prior?0:stale+1;
    rounds++
   }
+  const alt=elite.find(e=>e.pos.join()!==bp.join()||e.open.some((v,i)=>v!==bo[i]));
+  if(alt)backup={g:alt.g,pos:alt.pos,open:alt.open}
  }
  if(!bg)return report({error:'没有符合开格顺序及固定位置的排布，请增加可解锁格数。'});
  update(true)

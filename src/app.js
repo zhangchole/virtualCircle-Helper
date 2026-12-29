@@ -80,7 +80,7 @@ try{let saved=JSON.parse(localStorage.getItem(key));if(saved){
 }}catch{}
 function persist(){try{localStorage.setItem(key,JSON.stringify(s))}catch{}}
 function toast(t){clearTimeout(toastTimer);$('toast').textContent=t;toastTimer=setTimeout(()=>$('toast').textContent='',3200)}
-function stop(){if(worker){worker.terminate();worker=null;persist();$('go').textContent='自动排布';$('progress').textContent='已停止，保留当前最好摆法'}}
+function stop(){if(worker){worker.terminate();worker=null;historyButton();persist();$('go').textContent='自动排布';$('progress').textContent='已停止，保留当前最好摆法'}}
 function before(){pending=0;stop();historyStack.push(JSON.stringify(s));if(historyStack.length>35)historyStack.shift();selected=-1;$('progress').textContent=''}
 function undo(){pending=0;if(!historyStack.length)return;stop();const objective=s.objective;s=JSON.parse(historyStack.pop());s.objective=objective;selected=-1;$('progress').textContent='已撤销';render()}
 function repair(){
@@ -187,11 +187,12 @@ function drawTeam(){
 
  $('players').innerHTML=s.roles.map(([name],k)=>{
   const m=s.members[name];
-  return `<section class="member"><div class="line"><b>${name}</b><button class="scanRole" onclick="openScan(${k})">识别属性</button><button title="填写未加成的战斗面板" onclick="editBase(${k})">战斗属性 ✎</button></div>
+  return `<section class="member"><div class="line"><b>${name}</b><button class="scanRole" onclick="openScan(${k})">识别<span>属性</span></button><button title="填写未加成的战斗面板" onclick="editBase(${k})"><span>战斗</span>属性 ✎</button></div>
    ${stylePicker(name,k,m)}
    <div class="training">${[3,1,2].map((j,i)=>{const a=['意志','逻辑','感知'][i];return `<label>${a}<input aria-label="${name}${a}" type="number" min="0" max="9999" placeholder="未填" value="${m.actual?.[j-1]??''}" onchange="editRole(${k},${j},this)"></label>`}).join('')}</div>
 </section>`
  }).join('')||'<p>点击角色上阵，再点一次下阵。</p>'
+ for(const select of $('players').querySelectorAll('.stylePicker select'))select.title='战斗风格 · '+select.selectedOptions[0].textContent
 }
 function controls(){
  $('presets').innerHTML='<select aria-label="芯盒预设" onchange="changeBoard(this.value)">'+[false,true].map(pvp=>'<optgroup label="'+(pvp?'PVP':'PVE')+'">'+Object.keys(boards).filter(k=>(k>=14000)===pvp).map(k=>'<option value="'+k+'" '+(k==s.board?'selected':'')+'>'+boards[k].name+' · '+(pvp?'PVP':'PVE')+'</option>').join('')+'</optgroup>').join('')+'</select><button aria-label="芯盒加星规则" onclick="modal(\'<h3>'+boards[s.board].name+' · 加星规则</h3>'+rules[boards[s.board].name]+'\')">?</button>';
@@ -250,6 +251,7 @@ function draw(){
  $('board').classList.toggle('moving',action==='move');
  stats=makeScorer(s)(s.grid,s.pos,true);
  const b=boards[s.board],used=s.pos.flatMap(sq),open=s.open.filter(Boolean).length;
+ historyButton();
  $('undo').disabled=!historyStack.length;
  if(document.activeElement!==$('teamSense'))showTeamSense();
  $('attr').innerHTML='<span>芯盒逻辑 <b>'+stats.logic+'</b></span><span>队伍感知'+(s.teamSense==null?(s.board>=14000?'（自动）':'（按上阵估算）'):'')+' <b>'+stats.sense+'</b></span>';
@@ -289,17 +291,6 @@ function draw(){
   return '<button '+(!c&&!isRole?'aria-label="'+title+'" ':'')+'class="tile '+cls+reach+(sp?' special':'')+(selected===i?' sel':'')+'" style="'+style+'" title="'+title+'" data-i="'+i+'" draggable="false" onclick="clickCell('+i+')">'+inner+'</button>'
  }).join('');
  $('expand').value=s.expand||'';expansionHint();
- $('planRoute').hidden=!s.planned?.length;
- if(s.planned?.length){
-  const mini=cells.map(i=>{
-   const step=s.planned.indexOf(i)+1;
-   return '<span title="'+xy(i)+'" class="'+(step?'next':s.open[i]?'prior':'')+'">'+(step||'')+'</span>'
-  }).join('');
-  $('planRoute').innerHTML='<div class="miniRoute" aria-hidden="true">'+mini+'</div><div><b>本次开格顺序 · '+s.planned.length+' 格</b><div>'+s.planned.map(xy).join(' → ')+'</div><small>按数字顺序解锁。再次自动排布可重新规划这些格子</small></div>'
- }
- $('route').hidden=!s.steps.length;
- $('route').querySelector('summary').textContent='开格顺序 · '+s.steps.length+' 步';
- $('steps').textContent='初始格：'+cells.filter(i=>b.open[i]).map(xy).join('、')+(s.steps.length?'。随后：'+s.steps.map(xy).join(' → '):'');
  $('hint').textContent=action==='pin'?'点击角色或心得卡固定位置，再点一次解除':!valid(s)?'角色需要 2×2 空间，请点粉框「可解锁」或填写可解锁格数后自动排布。':pending?'待上阵：'+copyLabel(pending)+'，点击空格或替换在场卡片。':selected>=0?'点击目标格移动或交换，再点原格取消。也可按住直接拖动。':'点粉框「可解锁」开格 · 拖动角色或心得卡换位 · 点错可撤销';
  $('summary').innerHTML=Object.entries({'基础星':stats.base,'卡片联动':stats.cardSum,'芯盒与人数':stats.extra+3*s.pos.length,'封顶扣除':stats.overflow,'特性种类':stats.traits,'同接加成':stats.audience}).map(([k,v])=>'<div>'+k+'<b>'+v+'</b></div>').join('');
  $('fitInfo').innerHTML=valid(s)&&stats.fit.length?fitSummary(stats.fit):'';
@@ -569,8 +560,143 @@ function info(id){
  const c=cards[id];
  modal('<h3 class="card-heading" style="'+color(c)+'"><span class="icon">'+cardIcon(id)+'</span>'+c.name+'</h3>'+tags[c.tag]+' · '+ranks[c.rank]+'卡 · 上限 '+(10+c.rank*5)+'★　#'+id+'<h4>摆放加成</h4>'+c.desc+attrTable(id)+'<h4>战斗特性 · 芯盒逻辑 '+stats.logic+'</h4>'+traitText(id)+'<p>按每 50 逻辑一档估算，不计入星数。</p><button class="primary" onclick="$(\'dialog\').close();pick('+id+')">'+(copies(id).length?'再增加一张':'加入候选')+'</button>')
 }
+// History stores layouts only. Recompute scores and validate against today's constraints.
+const archiveKey='virtualring.layouts.v1';
+let archive=[],volatileArchive=false;
+try{
+ const list=JSON.parse(localStorage.getItem(archiveKey));
+ if(Array.isArray(list))archive=list.filter(e=>e&&typeof e.group==='string'&&Number.isFinite(e.time))
+}catch{}
+function layoutContext(state){
+ const base=planningBase(state),size=base.open.filter(Boolean).length+base.expand;
+ const team=state.roles.map(row=>{
+  const member=state.members?.[row[0]];
+  return [row,member?.styleId,member?.base]
+ });
+ const sense=state.teamSense??state.roles.reduce((sum,r)=>sum+r[2],0);
+ return {base,size,group:JSON.stringify([state.board,team,sense,state.pick,base.open.map(Number).join(''),size])}
+}
+function layoutId(state){
+ return JSON.stringify([state.pos,state.open.map(Number).join(''),state.grid.map(id=>id?[baseId(id),state.pick[id]]:0)])
+}
+function restoreCandidate(state,entry,ctx){
+ if(entry.group!==ctx.group||!['fit','stars'].includes(entry.mode))return;
+ const {grid,pos,open}=entry;
+ if(!Array.isArray(open)||open.length!==36||open.some(v=>typeof v!=='boolean')||open.filter(Boolean).length!==ctx.size||
+    ctx.base.open.some((v,i)=>v&&!open[i])||!Array.isArray(pos)||!valid({...state,open},pos)||
+    !matchesInventory(state,grid)||grid.some((id,i)=>id!==0&&(!Number.isSafeInteger(id)||!open[i]||pos.some(p=>sq(p).includes(i)))))return;
+ const route=unlockRoute(state.board,open,ctx.base.steps);
+ if(!route.legal)return;
+ return {...state,grid:grid.slice(),pos:pos.slice(),open:open.slice(),steps:route.steps,planned:route.steps.slice(ctx.base.steps.length),expand:0}
+}
+function historyFor(state){
+ const ctx=layoutContext(state);
+ return archive.filter(e=>restoreCandidate(state,e,ctx)).sort((a,b)=>Number(!!b.kept)-Number(!!a.kept))
+}
+function storeLayouts(list){
+ // Kept layouts are exempt from both the per-team and browser-wide rolling limits.
+ const counts=new Map();
+ let total=0;
+ archive=list.filter(e=>{
+  if(e.kept)return true;
+  const n=counts.get(e.group)||0;
+  if(n>=5||total>=40)return false;
+  counts.set(e.group,n+1);total++;return true
+ });
+ try{localStorage.setItem(archiveKey,JSON.stringify(archive));volatileArchive=false}catch{volatileArchive=true}
+}
+function setKept(entry,keep){
+ const updated={...entry,kept:keep};
+ storeLayouts([updated,...archive.filter(e=>e!==entry)]);
+ return updated
+}
+function saveLayout(backup){
+ const ctx=layoutContext(s),group=ctx.group;
+ const entry={group,time:Date.now(),mode:s.objective,grid:s.grid.slice(),pos:s.pos.slice(),open:s.open.slice()};
+ if(!restoreCandidate(s,entry,ctx))return;
+ const id=layoutId(s),current=archive.filter(e=>e.group===group);
+ const matches=(e,key)=>Array.isArray(e.grid)&&Array.isArray(e.open)&&layoutId({...s,...e})===key;
+ const repeated=current.some(e=>matches(e,id));
+ const next=current.some(e=>e.kept&&matches(e,id))?[]:[entry];
+ if(repeated&&backup){
+  const alt={...entry,grid:backup.g,pos:backup.pos,open:backup.open,alternate:true};
+  const candidate=restoreCandidate(s,alt,ctx);
+  if(candidate&&!current.some(e=>matches(e,layoutId(candidate))))next.push(alt)
+ }
+ storeLayouts([...next,...archive.filter(e=>e.group!==group||e.kept||!matches(e,id))])
+}
+function historyButton(){
+ const btn=$('savedLayouts');
+ btn.disabled=!!worker;
+ const n=s.n?historyFor(s).length:0;
+ btn.textContent='历史方案'+(n?' · '+n:'')
+}
+function layoutPreview(state,detail){
+ const used=state.pos.flatMap(sq);
+ return '<div class="snapGrid">'+cells.map(i=>{
+  const k=state.pos.indexOf(i),row=detail.rows.find(r=>r.i===i);
+  if(k<0&&used.includes(i))return '';
+  const loc='grid-row:'+((i/6|0)+1)+';grid-column:'+(i%6+1)+';';
+  if(k>=0)return '<div class="snapRole role" style="'+loc+'">'+roleArt(state.roles[k][0],k)+'<b>'+esc(state.roles[k][0])+'</b></div>';
+  if(!row)return '<div style="'+loc+'" class="'+(state.open[i]?'snapEmpty':'')+'">'+xy(i)+'</div>';
+  const c=cards[row.cardId];
+  return '<div class="snapCard" style="'+loc+color(c)+'"><span>'+c.name+'</span><b>★ '+row.score+'</b></div>'
+ }).join('')+'</div>'
+}
+function openLayouts(index=0){
+ if(worker)return;
+ const entries=historyFor(s),ctx=layoutContext(s);
+ const title='<h3>历史方案</h3>';
+ const manual={group:ctx.group,time:Date.now(),mode:s.objective,manual:true,grid:s.grid.slice(),pos:s.pos.slice(),open:s.open.slice()};
+ if(s.n&&restoreCandidate(s,manual,ctx)&&!entries.some(e=>layoutId({...s,...e})===layoutId(s)))entries.push(manual);
+ if(!entries.length)return modal(title+'<p>当前阵容还没有可用的方案。</p><p>自动排布后可选择保留喜欢的方案，另外自动记录最近 5 种不同布局。芯盒、角色与属性、卡池、手动开格和总格数相同时，可在这里比较符合当前固定位置的方案。</p>');
+ const views=entries.map(e=>{
+  const state=restoreCandidate(s,e,ctx);
+  return {state,detail:makeScorer(state)(state.grid,state.pos,true)}
+ });
+ const {state,detail}=views[index],entry=entries[index];
+ const same=layoutId(state)===layoutId(s);
+ const tabs=views.map(({detail:d},i)=>'<button aria-pressed="'+(i===index)+'" onclick="openLayouts('+i+')"><b>★ '+d.total+'</b>'+((entries[i].kept?'已保留':entries[i]===manual?'当前':entries[i].mode==='stars'?'总星数':'角色收益'))+'</button>').join('');
+ const date=new Date(entry.time).toLocaleString('zh-CN',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit',second:'2-digit',hour12:false});
+ const html=title+'<div class="snapTabs">'+tabs+'</div><div class="snapMeta">'+date+' · '+(entry.manual?'手动布局':entry.alternate?'备选布局':'搜索结果')+' · '+(entry.mode==='stars'?'总星数优先':'角色收益优先')+' · '+detail.traits+' 种特性</div>'+
+  layoutPreview(state,detail)+'<div class="snapActions"><button id="keepLayout" aria-pressed="'+!!entry.kept+'">'+(entry.kept?'取消保留':'保留此方案')+'</button><button class="primary" '+(same?'disabled':'')+' id="applyLayout">'+(same?'当前布局':'应用此方案')+'</button></div>'+
+  fitSummary(detail.fit)+'<small>'+(volatileArchive?'浏览器存储不可用，本次记录仅在当前页面保留。':'已保留的方案不会被新结果替换，另存最近 5 个普通方案。开始新一局会清空全部方案。')+'应用后可撤销。</small>';
+ if($('dialog').open)$('content').innerHTML=html;else modal(html);
+ const tabsEl=$('content').querySelector('.snapTabs'),active=tabsEl.children[index];
+ tabsEl.scrollLeft=active.offsetLeft-tabsEl.offsetLeft-(tabsEl.clientWidth-active.offsetWidth)/2;
+ $('keepLayout').onclick=()=>{
+  const updated=setKept(entry,!entry.kept);
+  historyButton();openLayouts(historyFor(s).indexOf(updated))
+ };
+ $('applyLayout').onclick=()=>applyLayout(entry);
+}
+function applyLayout(entry){
+ if(worker)return;
+ const next=restoreCandidate(s,entry,layoutContext(s));
+ $('dialog').close();
+ if(!next)return toast('当前配置已变化，无法应用这个方案');
+ before();s=next;action='move';render();$('progress').textContent='已应用历史方案 · 可撤销'
+}
+function confirmNewRound(){
+ modal(`<h3>开始新一局？</h3>
+ <p>将清空上阵角色和手填属性、队伍感知、已选心得卡、开格记录、固定位置和撤销记录。</p>
+ <p><strong>所有阵容的历史方案（含已保留方案）也会删除，无法撤销。</strong></p>
+ <p>保留当前芯盒、排布目标和搜索方式。</p>
+ <div class="snapActions"><button autofocus onclick="$('dialog').close()">取消</button><button id="startRound" onclick="startNewRound()">确认开始新一局</button></div>`)
+}
+function startNewRound(){
+ stop();cancelGesture();hideTip();
+ historyStack=[];selected=-1;pending=0;action='move';cardFilter=0;
+ s=startBoard({grid:cells.map(()=>0),deep:s.deep,objective:s.objective,pick:{},roles:[],members:{},n:0},s.board);
+ archive=[];volatileArchive=false;
+ try{localStorage.removeItem(archiveKey);localStorage.removeItem(key)}catch{volatileArchive=true}
+ $('only').checked=false;$('quality').value='0';$('search').value='';$('progress').textContent='';
+ $('dialog').close();render();$('catalog').scrollTop=0;
+ toast(volatileArchive?'新一局已开始，浏览器存储清理失败':'新一局已开始')
+}
+// End layout history
 function run(){
- if(worker){stop();return}
+ if(worker){if(worker.hasLayout)saveLayout();stop();return}
  if(!s.n)return toast('请先从角色池选择上阵角色');
  const {open:origin,steps:previous,expand:extra}=planningBase(s),opened=origin.filter(Boolean).length;
  if(!Object.keys(s.pick).length&&!extra)return toast('请先在心得卡库里选择卡片');
@@ -583,6 +709,7 @@ function run(){
  const source=['data','attributes','roleCode','fit','engine','worker'].map(k=>$(k).textContent).join('\n');
  const url=URL.createObjectURL(new Blob([source],{type:'text/javascript'}));
  const w=worker=new Worker(url);URL.revokeObjectURL(url);
+ historyButton();
  $('go').textContent='■　停止搜索';$('progress').textContent='正在生成合法排布…';
  w.onmessage=e=>{
   if(w!==worker)return;
@@ -601,7 +728,8 @@ function run(){
   }
   const changed=!!extra||s.grid.join()!=d.g.join()||s.pos.join()!=d.pos.join();
   s.grid=d.g;s.pos=d.pos;
-  if(d.done)stop();
+  w.hasLayout=true;
+  if(d.done){saveLayout(d.backup);stop()}
   if(changed||d.done){draw();library();}
   $('progress').textContent=(s.objective==='stars'?'总星数优先':'角色收益优先')+' · '+(d.done?(d.exact?'已遍历 · 推荐布局':'限时搜索 · 推荐布局'):(d.exact?'穷举中':'搜索中'))+' · 已评分 '+d.n.toLocaleString()+' 次 · '+d.elapsed.toFixed(1)+' 秒'+(d.done?' · 星数 '+(stats.total>=initial?'+':'')+(stats.total-initial)+' · 下方查看角色收益':'')+(d.exact&&d.capacity&&!d.done?' · 约 '+Math.min(99,Math.floor(d.n/d.capacity*100))+'%':'')
  };

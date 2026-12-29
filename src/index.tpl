@@ -5,16 +5,17 @@
 -->
 <head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>虚环 · 芯盒排布助手</title><style>/*CSS*/</style></head>
 <body>
-<header><div class="wrap top"><h1 class="brand"><svg width="37" height="37" viewBox="0 0 40 40"><path fill="#6538eb" d="M1 11 20 0l19 11-19 11zM1 16l16 9v14L1 30zM39 16l-16 9v14l16-9z"/><path fill="white" d="m12 11 8-5 8 5-8 5z"/></svg><div>虚环 <span>/</span> 芯盒排布助手</div></h1></div></header>
+<header><div class="wrap top"><h1 class="brand"><svg width="37" height="37" viewBox="0 0 40 40"><path fill="#6538eb" d="M1 11 20 0l19 11-19 11zM1 16l16 9v14L1 30zM39 16l-16 9v14l16-9z"/><path fill="white" d="m12 11 8-5 8 5-8 5z"/></svg><div>虚环 <span>/</span> 芯盒排布助手</div></h1><button id="newRound" aria-haspopup="dialog" onclick="confirmNewRound()">新一局</button></div></header>
 <main class="wrap">
 <div class="layout">
 <section class="left pane">
 <h2><i>01</i>阵容设置</h2>
 <div class="body">
-<label>芯盒预设</label><div id="presets"></div>
+<div class="teamEditor"><div class="presetRow"><label>芯盒预设</label><div id="presets"></div></div>
 <div class="line"><label>上阵角色</label><small id="teamCount"></small></div>
 <div id="pool" aria-label="角色池"></div>
-<div id="players"></div>
+<div id="players"></div></div>
+<div class="searchSetup">
 <div class="line"><label for="teamSense">队伍感知总和</label><input id="teamSense" type="number" min="0" inputmode="numeric" aria-describedby="senseHint"></div>
 <div class="attrnote" id="senseHint">含上阵和场下角色，直接填全队总和。</div>
 <div id="attr"></div>
@@ -22,16 +23,16 @@
 <hr><div class="line"><label for="expand">可解锁格数</label><input id="expand" type="number" min="0" max="36" placeholder="0"></div>
 <div id="expandNote" class="attrnote"></div>
 <div class="line"><label for="deep">搜索方式</label><select id="deep"><option value="3">快速 · 3 秒</option><option value="15">深入 · 15 秒</option><option value="60">深入 · 60 秒</option><option value="all">强制穷举</option></select></div>
-</div></section>
+</div></div></section>
 <section class="center">
 <div class="planner">
 <div class="boardtools"><div class="seg"><button id="move" onclick="mode('move')">移动</button><button id="pin" onclick="mode('pin')" title="点选角色或心得卡，固定或解除固定">固定位置</button></div><button onclick="resetBoard()" title="恢复芯盒初始格，保留阵容和候选卡">重置</button><button onclick="undo()" id="undo">撤销</button><select id="objective" aria-label="自动排布目标"><option value="fit">角色收益优先</option><option value="stars">总星数优先</option></select><button class="primary" id="go" onclick="run()">自动排布</button></div>
 <div id="progress" role="status"></div>
 </div>
-<div class="boardpane"><div class="boardhead"><div><span id="bname"></span><small id="unlocks"></small></div><div id="total"></div></div>
+<div class="boardpane"><div class="boardhead"><div><span id="bname"></span><small id="unlocks"></small></div><button id="savedLayouts" onclick="openLayouts()" aria-haspopup="dialog">历史方案</button><div id="total"></div></div>
 <div class="board moving" id="board"></div>
 <div class="legend"><span class="key-next">可解锁</span><span class="key-open">已解锁</span><span id="used"></span></div></div>
-<div class="hint" id="hint"></div><div id="planRoute" hidden></div><details id="route" hidden><summary></summary><div id="steps"></div></details>
+<div class="hint" id="hint"></div>
 <div class="pane calc"><div id="summary"></div><div id="fitInfo"></div><div id="activeTraits"></div><div id="inspect"></div><details id="details"><summary>查看全部得分明细</summary><div id="breakdown"></div></details></div>
 </section>
 <section class="right pane"><h2><i>02</i>心得卡库 <span id="selected"></span><button onclick="openScan()">识别截图</button><button onclick="clearPool()">清空</button></h2>

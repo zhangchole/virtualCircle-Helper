@@ -318,3 +318,49 @@ for(const mode of ['stars','fit']){
  assert(final.done)
 }
 console.log('13-card pool: 201 stars, repeat search, manual unlocks and pins passed')
+
+// Run the same history functions as the page with a reloadable in-memory store.
+const appText=fs.readFileSync(__dirname+'/app.js','utf8');
+const savedSource=appText.slice(appText.indexOf('// History stores layouts'),appText.indexOf('function historyButton()'));
+const historyApi=Function('s','localStorage',src+'\n'+savedSource+'\nreturn {saveLayout,historyFor,restoreCandidate,layoutContext,setKept}');
+const memory=new Map(),store={getItem:k=>memory.get(k),setItem:(k,v)=>memory.set(k,v)};
+const team=structuredClone(rerun);
+team.pins=[];team.rolePins={};
+const snapshots=historyApi(team,store);
+snapshots.saveLayout();snapshots.saveLayout();
+assert.equal(snapshots.historyFor(team).length,1);
+for(const i of [1,2,4,8,14,20]){
+ [team.grid[0],team.grid[i]]=[team.grid[i],team.grid[0]];
+ snapshots.saveLayout()
+}
+const loaded=historyApi(team,store);
+team.objective='stars';
+const entries=loaded.historyFor(team);
+assert.equal(entries.length,5);
+assert.deepEqual(loaded.restoreCandidate(team,entries[0],loaded.layoutContext(team)).grid,team.grid);
+team.pins=[0];
+assert.equal(loaded.historyFor(team).length,1);
+team.pins=[];
+team.pick[92103]=2;
+assert.equal(loaded.historyFor(team).length,0);
+team.pick[92103]=1;
+team.roles[0][1]++;
+assert.equal(loaded.historyFor(team).length,0);
+console.log('Layout history: reload, deduplication, capacity, pins, roster and inventory passed')
+
+team.roles[0][1]--;
+loaded.setKept(entries[0],true);
+loaded.saveLayout();
+for(const i of [1,2,4,8,14,20,21,22]){
+ [team.grid[0],team.grid[i]]=[team.grid[i],team.grid[0]];
+ loaded.saveLayout()
+}
+const afterKeep=historyApi(team,store);
+const held=afterKeep.historyFor(team);
+assert.equal(held.length,6);
+assert(held[0].kept);
+assert.deepEqual(held[0].grid,entries[0].grid);
+afterKeep.setKept(held[0],false);
+assert.equal(afterKeep.historyFor(team).length,5);
+assert(!afterKeep.historyFor(team).some(e=>e.kept));
+console.log('Kept layout survived repeated searches, eviction and reload')
