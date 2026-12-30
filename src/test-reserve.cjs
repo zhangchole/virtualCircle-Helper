@@ -36,6 +36,29 @@ try{
  const snapshot=reload(null);
  assert.equal(reload(snapshot),'ready');
  console.log('Saved inventory reload, board unlock and picker passed');
+ Function('document','window','localStorage','assert','setTimeout','Worker',code+`
+  changeBoard(14002);
+  for(const name of ['星瞳','扇宝','七海'])toggleMember(name);
+  pick(93202);
+  s.open=cells.map(()=>true);s.steps=unlockRoute(s.board,s.open).steps;
+  s.pos=[14,0,28];render();
+  mode('pin');clickCell(0);
+  assert.equal(s.rolePins['扇宝'],0);
+  setStarter(0,{checked:false});assert.equal(s.pos[0],0);
+  setStarter(0,{checked:true});assert.equal(s.pos[1],0);
+  for(const extra of [0,1])for(const done of [false,true]){
+   s.open=cells.map(i=>!extra||i!==35);s.steps=unlockRoute(s.board,s.open).steps;
+   s.expand=extra;s.pos=[14,0,28];s.planned=[];draw();
+   run();
+   const old=JSON.stringify(s);
+   worker.onmessage({data:{g:s.grid.slice(),pos:[0,14,28],open:cells.map(()=>true),done,n:1,elapsed:.01}});
+   assert.deepEqual(s.pos,[14,0,28]);
+   assert.equal(JSON.stringify(s),old);assert.equal(worker,null);
+   assert($('toast').textContent.includes('扇宝'));
+  }
+  resetBoard();assert.deepEqual(s.rolePins,{});
+  console.log('Pinned A1 role survives starter reorder and rejected intermediate/final updates with and without expansion')
+ `)(document,{addEventListener:noop},{getItem:()=>null,setItem:noop},assert,noop,class{postMessage(){}terminate(){}});
  Function('document','window','localStorage','assert','setTimeout',code+`
  assert($('content').innerHTML.includes('测试中'));
  assert($('content').innerHTML.includes('id="startBudget"'));
@@ -65,7 +88,12 @@ try{
   const node=document.createElement();node.dataset={grip:String(uid)};
   startGesture({target:{closest:()=>node},pointerId:1,button:0,isPrimary:true,clientX:700,clientY:300});
   dragMove({pointerId:1,clientX:650,clientY:300,preventDefault(){}});
+  const original=JSON.stringify(s),previous=stats.total;
+  dragMove({pointerId:1,clientX:to%6*100+50,clientY:Math.floor(to/6)*100+50,preventDefault(){}});
+  assert.equal(JSON.stringify(s),original);
+  const preview=gesture.blocked?null:Number(gesture.totalDelta.textContent);
   finishGesture({pointerId:1,clientX:to%6*100+50,clientY:Math.floor(to/6)*100+50,preventDefault(){}})
+  assert.equal(stats.total-previous,preview??0)
  }
  drag(193202,target);
  assert.equal(s.grid[target],193202);
@@ -93,7 +121,10 @@ try{
   document.elementFromPoint=()=>({closest:sel=>sel==='#catalog'?$('catalog'):sel==='[data-copy]'&&copy?tile:null});
   startGesture({target:{closest:()=>node},pointerId:2,button:0,isPrimary:true,clientX:50,clientY:50});
   const e={pointerId:2,clientX:750,clientY:300,preventDefault(){}};
-  dragMove(e);finishGesture(e)
+  const previous=stats.total;
+  dragMove(e);
+  const predicted=gesture.blocked?0:Number(gesture.totalDelta.textContent);
+  finishGesture(e);assert.equal(stats.total-previous,predicted)
  }
  dragBack(193202);
  assert.equal(s.grid[target],193202);
@@ -223,6 +254,35 @@ try{
   assert.equal(legacy.pick[193302],7);assert.equal(legacy.pick[193301],1);
   assert.equal(cardCost(legacy,193302),legacy.shop.budgeted?offerPrice(193302):0)
  }
+ // A role pushes one card back, loses two neighbors and gains one.
+ s.open=cells.map(()=>true);s.pos=[0];s.grid=cells.map(()=>0);
+ s.pins=[];s.rolePins={};s.must=[];s.shop.budgeted=false;s.pick={};
+ for(const [j,i] of [3,12,13,15].entries()){
+  const id=91101+j*100000;s.grid[i]=id;s.pick[id]=1+j
+ }
+ action='move';pending=0;selected=-1;draw();
+ document.elementFromPoint=()=>null;
+ function beginMove(from,role){
+  const node=document.createElement();node.dataset={i:String(from)};
+  node.classList.contains=k=>role&&k==='role';
+  startGesture({target:{closest:()=>node},pointerId:3,button:0,isPrimary:true,clientX:0,clientY:0})
+ }
+ const pointer=i=>({pointerId:3,clientX:i%6*100+3,clientY:Math.floor(i/6)*100+3,preventDefault(){}});
+ const beforeMove=JSON.stringify(s),depth=historyStack.length,initialStars=stats.total;
+ beginMove(0,true);dragMove(pointer(3));
+ assert.equal(gesture.totalDelta.textContent,'-2');
+ assert.equal(gesture.overlay.innerHTML.match(/cellDelta/g).length,3);
+ assert(gesture.overlay.innerHTML.includes('★ +2')&&gesture.overlay.innerHTML.includes('★ -2'));
+ assert.equal(JSON.stringify(s),beforeMove);assert.equal(historyStack.length,depth);
+ cancelGesture();assert.equal(gesture,null);assert.equal(JSON.stringify(s),beforeMove);
+ beginMove(12,false);dragMove(pointer(15));
+ assert.equal(gesture.totalDelta.textContent,'0');
+ assert.equal(gesture.delta.textContent,'★ -2');assert(gesture.overlay.innerHTML.includes('★ +2'));
+ dragMove(pointer(1));assert.equal(gesture.overlay.innerHTML,'');assert.equal(gesture.delta.textContent,'');
+ cancelGesture();
+ beginMove(0,true);dragMove(pointer(3));finishGesture(pointer(3));
+ assert.equal(stats.total,initialStars-2);assert.equal(s.pos[0],3);assert.equal(s.grid[0],91101);
+ console.log('Live star previews: role displacement, same-name swaps, invalid targets, cancellation and drops passed');
  console.log('Unified budget switch, preserved levels and legacy migration passed');
  console.log('Click appends and drag inserts between copies across rows');
  console.log('Inventory, picker, prices, budget and inline requirements passed');

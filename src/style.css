@@ -591,3 +591,16 @@ dialog:has(.start-notice){width:min(560px,94vw);max-height:94dvh;padding:24px;li
  .goalChoices label,.startBudget{padding:9px 12px;row-gap:3px}
  .start-notice section+section,.startFooter{margin-top:10px;padding-top:10px}
 }
+.starOverlay{position:fixed;z-index:502;pointer-events:none;display:grid;grid-template:repeat(6,1fr)/repeat(6,1fr);place-items:center;container-type:inline-size}
+.floatPiece.previewing .tile{opacity:.58}
+.cellDelta,.dragDelta,.totalDelta{pointer-events:none;white-space:nowrap;font-weight:850;line-height:1.25;letter-spacing:0;font-variant-numeric:tabular-nums}
+.cellDelta,.dragDelta{font-size:clamp(12px,3.1cqw,19px);background:#101422ed;border-radius:6px;padding:.12em .32em;box-shadow:0 1px 5px #07091c66,inset 0 0 0 1px currentColor}
+.dragDelta{position:absolute;top:0;transform:translate(-50%,-65%)}
+.dragDelta:empty{display:none}
+.totalDelta{display:inline-block;font-size:.68em;margin-left:.35em;vertical-align:middle}
+#total:has(.totalDelta) span{display:none}
+#total:has(.totalDelta){white-space:nowrap}
+.cellDelta.gain,.dragDelta.gain,.totalDelta.gain{color:#73ffab}
+.cellDelta.loss,.dragDelta.loss,.totalDelta.loss{color:#ff8291}
+.totalDelta.even{color:#d4dae9}
+.totalDelta.even::before{content:'±'}

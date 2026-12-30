@@ -118,8 +118,9 @@ function changeBoard(id){
 function resetBoard(){
  // The remaining count is spent during planning. Reset restores the last user input.
  const budget=s.resetBudget??(s.expand||s.planned?.length||0);
+ const hadPins=s.pins.length||Object.keys(s.rolePins).length;
  before();startBoard(s,s.board,budget);action='move';
- toast('已回到初始格，卡片留在候选区');render()
+ toast(hadPins?'已回到初始格并解除全部固定，可撤销恢复':'已回到初始格，卡片留在候选区');render()
 }
 function syncTeam(state,names){
  for(const [name,m] of Object.entries(state.members)){
@@ -215,7 +216,9 @@ function setStarter(k,box){
  before();
  s.teamOrder=names;
  const active=names.filter(n=>n===name?box.checked:prev.includes(n));
- if(!box.checked)delete s.rolePins[name];
+ if(!box.checked&&s.rolePins[name]!=null){
+  delete s.rolePins[name];toast(name+' 下场，已解除位置固定')
+ }
  s.bench=names.filter(n=>!active.includes(n));
  // Rebuild positions by name so toggling an earlier slot never moves a pin.
  const positions=active.map(n=>s.pos[prev.indexOf(n)]);
@@ -382,12 +385,17 @@ function toggleGuard(){
  toast(guardEnabled?'已开启限制保护，手动调整不能破坏必激活特性':'已关闭限制保护，手动违规时会提示。自动排布仍遵守限制。')
 }
 // Check the full proposed board, including any displaced cards, before saving undo.
-function manualLayout(grid,pos=s.pos,focus=-1){
- if(s.shop?.budgeted&&layoutCost(s,grid)>Math.max(s.shop.pt,layoutCost(s,s.grid)))return toast('本次摆放超出 PT 预算，请调整总预算');
+function manualChecks(grid){
+ const over=s.shop?.budgeted&&layoutCost(s,grid)>Math.max(s.shop.pt,layoutCost(s,s.grid));
  const missing=(s.must||[]).filter(id=>!meetsTraits({...s,must:[id]},grid));
  // An incomplete board must still be buildable one card at a time.
  const violated=missing.filter(id=>grid.some((uid,i)=>uid!==s.grid[i]&&
   (uid&&baseId(uid)===id||s.grid[i]&&baseId(s.grid[i])===id&&boards[s.board].special[i])));
+ return {over,missing,violated}
+}
+function manualLayout(grid,pos=s.pos,focus=-1){
+ const {over,missing,violated}=manualChecks(grid);
+ if(over)return toast('本次摆放超出 PT 预算，请调整总预算');
  if(guardEnabled&&violated.length){
   pending=0;selected=-1;library();draw();
   toast('已阻止调整：'+violated.map(id=>cards[id].name).join('、')+' 需要放在特性格。要继续，请点击「关闭限制保护」。');
@@ -438,18 +446,70 @@ function clickCell(i){
   selected=i;draw();return
  }
  if(s.pins.includes(i)||s.pins.includes(selected))return pinWarning();
- const from=selected,r=s.pos.indexOf(from),grid=s.grid.slice(),pos=s.pos.slice();
+ const move=boardMove(selected,i);
+ if(!move)return toast(ri>=0?'请先选择角色，再把角色移到目标格':'角色不能重叠、跨入锁格或覆盖已固定的位置');
+ manualLayout(move.grid,move.pos)
+}
+function boardMove(from,i){
+ const ri=s.pos.indexOf(i),r=s.pos.indexOf(from),grid=s.grid.slice(),pos=s.pos.slice();
  if(r>=0){
   pos[r]=i;
   if(ri>=0)pos[ri]=from;
-  if(!valid(s,pos))return toast('角色不能重叠、跨入锁格或覆盖已固定的位置');
+  if(!valid(s,pos))return null;
   const displaced=sq(i).filter(j=>s.grid[j]).map(j=>s.grid[j]);
   if(ri<0){for(const j of sq(i))grid[j]=0;for(const j of sq(from))if(!sq(i).includes(j)&&displaced.length)grid[j]=displaced.shift()}
  }else{
-  if(ri>=0)return toast('请先选择角色，再把角色移到目标格');
+  if(ri>=0)return null;
   [grid[i],grid[from]]=[grid[from],grid[i]]
  }
- manualLayout(grid,pos)
+ return {grid,pos}
+}
+// Compare physical copies, not cells: identical names can have different levels.
+function dragPreview(d){
+ const key=d.dropNode?'reserve/'+d.swapUid:d.ok&&d.to!==d.from?'board/'+d.to:'';
+ if(key===d.previewKey)return;
+ d.previewKey=key;d.blocked=false;
+ d.overlay.innerHTML='';d.delta.textContent='';d.totalDelta.remove();
+ d.ghost.classList.remove('previewing');
+ if(!key||!valid(s))return;
+ let move;
+ if(d.dropNode||d.from<0){
+  const grid=s.grid.slice();
+  if(d.dropNode)grid[d.from]=d.swapUid;
+  else grid[d.to]=d.uid;
+  move={grid,pos:s.pos}
+ }else move=boardMove(d.from,d.to);
+ if(!move)return;
+ const {over,violated}=manualChecks(move.grid);
+ if(over||guardEnabled&&violated.length){
+  d.blocked=true;
+  d.delta.className='dragDelta loss';
+  d.delta.textContent=over?'超预算':'特性受限';
+  return
+ }
+ const next=d.scorer(move.grid,move.pos,true);
+ const sign=v=>v>0?'+'+v:String(v);
+ const tone=v=>v>0?'gain':v<0?'loss':'even';
+ const diff=next.total-stats.total;
+ d.totalDelta.className='totalDelta '+tone(diff);
+ d.totalDelta.textContent=sign(diff);
+ $('total').append(d.totalDelta);
+ d.ghost.classList.add('previewing');
+ const previous=new Map(stats.rows.map(r=>[r.id,r]));
+ const current=new Map(next.rows.map(r=>[r.id,r]));
+ const moving=d.from<0?d.uid:s.grid[d.from];
+ let labels='';
+ for(const id of new Set([...previous.keys(),...current.keys()])){
+  const old=previous.get(id),now=current.get(id),v=(now?.score??0)-(old?.score??0);
+  if(!v)continue;
+  if(id===moving){
+   d.delta.className='dragDelta '+tone(v);d.delta.textContent='★ '+sign(v)
+  }else{
+   const i=old?.i??now.i;
+   labels+='<b class="cellDelta '+tone(v)+'" style="grid-area:'+((i/6|0)+1)+'/'+(i%6+1)+'">★ '+sign(v)+'</b>'
+  }
+ }
+ d.overlay.innerHTML=labels
 }
 // Pointer capture keeps the move alive across nested SVGs and gaps between cells.
 let gesture=null,ignoreClick=false;
@@ -458,6 +518,7 @@ function cancelGesture(){
  gesture.dropNode?.classList.remove('reserveDrop');
  if(gesture.help!==undefined)$('cardHelp').textContent=gesture.help;
  gesture.ghost?.remove();
+ gesture.overlay?.remove();gesture.totalDelta?.remove();
  gesture.mark?.remove();
  gesture.node.classList.remove('lifted');
  document.body.classList.remove('dragging');gesture=null
@@ -497,6 +558,13 @@ function dragMove(e){
  const board=$('board'),rect=board.getBoundingClientRect(),gap=parseFloat(getComputedStyle(board).columnGap);
  const step=(rect.width+gap)/6,w=step*(d.role?2:1)-gap;
  if(!d.ghost){
+  hideTip();
+  d.scorer=makeScorer(s);
+  d.totalDelta=document.createElement('b');
+  d.delta=document.createElement('b');
+  d.delta.style.left=w/2+'px';
+  d.overlay=document.createElement('div');d.overlay.className='starOverlay';
+  document.body.append(d.overlay);
   if(!d.role&&d.from>=0){
    d.help=$('cardHelp').textContent;
    $('cardHelp').textContent='拖到这里撤回备选栏'
@@ -510,7 +578,7 @@ function dragMove(e){
    clone.innerHTML=cardIcon(d.uid)+'<span class="title">'+card.name+'</span><div class="dragLevel">等级 '+s.pick[d.uid]+'</div>'
   }
   clone.classList.remove('lifted','sel');clone.style.width=clone.style.height=w+'px';
-  d.ghost.append(clone);document.body.append(d.ghost);
+  d.ghost.append(clone,d.delta);document.body.append(d.ghost);
   d.mark=document.createElement('div');d.mark.className='landing';board.append(d.mark)
  }
  const left=e.clientX-d.dx*w,top=e.clientY-d.dy*w;
@@ -534,7 +602,10 @@ function dragMove(e){
  if(inside){col=Math.max(0,Math.min(max,col));row=Math.max(0,Math.min(max,row))}
  d.to=inside?row*6+col:-1;
  d.ok=inside&&canLand(d.from,d.to)&&(d.from>=0||valid(s));
- d.mark.hidden=!inside;d.mark.classList.toggle('bad',!d.ok);
+ d.mark.hidden=!inside;
+ Object.assign(d.overlay.style,{left:rect.left+'px',top:rect.top+'px',width:rect.width+'px',height:rect.height+'px',gap:gap+'px'});
+ dragPreview(d);
+ d.mark.classList.toggle('bad',!d.ok||d.blocked);
  Object.assign(d.mark.style,{left:col*step+'px',top:row*step+'px',width:w+'px',height:w+'px'})
 }
 function finishGesture(e){
@@ -972,10 +1043,19 @@ function run(){
   if(!matchesInventory(s,d.g)||!meetsTraits(s,d.g)){
    stop();toast('排布与已选卡片不一致，已保留原布局');draw();return
   }
+  // Check every intermediate and final result before changing the live board.
+  const moved=s.roles.findIndex((_,k)=>pinnedRole(s,k)!=null&&pinnedRole(s,k)!==d.pos?.[k]);
+  if(moved>=0){
+   stop();toast('已拦截排布，'+s.roles[moved][0]+' 必须固定在 '+xy(pinnedRole(s,moved)));return
+  }
+  const open=extra?d.open:s.open;
+  if(!Array.isArray(open)||!Array.isArray(d.pos)||!valid({...s,open},d.pos)||
+     d.g.some((id,i)=>id&&(!open[i]||d.pos.some(p=>sq(p).includes(i))))){
+   stop();toast('排布位置校验未通过，已保留原布局');return
+  }
   if(extra){
    const route=unlockRoute(s.board,d.open,previous);
-   if(!route.legal||route.steps.length!==previous.length+extra||origin.some((v,i)=>v&&!d.open[i])||
-      !valid({...s,open:d.open},d.pos)||d.g.some((id,i)=>id&&(!d.open[i]||d.pos.some(p=>sq(p).includes(i))))){
+   if(!route.legal||route.steps.length!==previous.length+extra||origin.some((v,i)=>v&&!d.open[i])){
      stop();toast('开格路径校验未通过，保留原布局');return
    }
    s.steps=route.steps;s.planned=route.steps.slice(previous.length);s.open=d.open;s.expand=0
