@@ -329,8 +329,11 @@ function openScan(k=null){
  const statsMode=k!==null;
  const label=statsMode?esc(teamNames()[k])+' · 识别属性':'识别心得卡';
  const note=statsMode?'请截取未加成面板，保留养成属性和四个彩色对抗图标。只读主数值，不叠加绿色括号。':'请保留右上角图标、底部色条和交易金额。商店只识别完整卡图，卡面或价格栏被截断时默认跳过。';
+ const importMode=statsMode?'':`<div class="importMode" role="radiogroup" aria-label="导入方式">
+  <label><input type="radio" name="stockMode" checked>追加库存<small>全部新增，适合分批截图</small></label>
+  <label><input type="radio" name="stockMode" id="fillStock">补齐库存<small>只补缺少的数量，适合重扫</small></label></div>`;
  const version=++scanVersion;
- modal('<section id="reader"><h3>'+label+'</h3><p>'+note+'</p><input hidden id="shotFile" type="file" accept="image/png,image/jpeg,image/webp"><button id="dropShot">选择截图 · 拖入图片或按 Ctrl + V</button><p id="scanMsg" role="status">仅在本机识别，确认前不会修改阵容。</p><div id="review"></div></section>');
+ modal('<section id="reader"><h3>'+label+'</h3>'+importMode+'<p>'+note+'</p><input hidden id="shotFile" type="file" accept="image/png,image/jpeg,image/webp"><button id="dropShot">选择截图 · 拖入图片或按 Ctrl + V</button><p id="scanMsg" role="status">仅在本机识别，确认前不会修改阵容。</p><div id="review"></div></section>');
  const dialog=$('dialog'),target=$('dropShot'),file=$('shotFile');
  let current=0;
  async function loadShot(blob){
@@ -402,6 +405,9 @@ function reviewCards(px,hits){
   $('scanMoney').hidden=!enabled;
   const n=enabled?list.filter(o=>o.paid).length:0;
   $('shotCount').textContent='免费 '+(list.length-n)+' 张 · 收费 '+n+' 张'+(enabled?(pt?'　交易 '+pt.spent+'/'+pt.total+' PT':'　未读到 PT，请核对预算'):'　所有卡均免费参与');
+  const next=planInventory(list,false,null,$('fillStock').checked);
+  const added=Object.keys(next.pick).length-Object.keys(s.pick).length;
+  $('applyShot').textContent='确认导入 · 新增 '+added+' 张';
   $('applyShot').disabled=!list.length
  }
  $('scanCost').onchange=()=>{for(const row of rows.children)row.onchange();count()};
@@ -417,11 +423,12 @@ function reviewCards(px,hits){
   scanPreview(row,px,hit.x,hit.y-hit.side*.8,hit.side,hit.side);
   rows.append(row)
  }
+ $('reader').querySelector('.importMode').onchange=count;
  count();
  $('applyShot').onclick=()=>{
   const budgeted=$('scanCost').checked,raw=$('ptInput').value;
   try{
-   const next=planInventory(entries(),budgeted,raw===''?null:+raw);
+   const next=planInventory(entries(),budgeted,raw===''?null:+raw,$('fillStock').checked);
    before();Object.assign(s,next);$('dialog').close();showPicks();draw()
   }catch(e){$('shopError').textContent=e.message}
  }
@@ -458,13 +465,13 @@ function priceLabel(uid,shop){
  const price=shop?.budgeted?offerPrice(uid,shop):0;
  return price?price+' PT':'免费'
 }
-function planInventory(list,budgeted,pt,prices=s.shop?.prices){
+function planInventory(list,budgeted,pt,fill=false,prices=s.shop?.prices){
  if((budgeted||pt!==null)&&(!Number.isSafeInteger(pt)||pt<0))throw Error('请输入非负整数 PT 总预算。');
  const pick={...s.pick},offers={...s.shop?.offers};
  for(const key in cards)for(const paid of [false,true]){
   const id=+key,existing=copies(id).filter(uid=>!!offers[uid]===paid).length;
   const count=list.filter(o=>o.paid===paid&&o.id===id).length;
-  for(let i=existing;i<count;i++){
+  for(let i=fill?existing:0;i<count;i++){
    let uid=id;while(pick[uid])uid+=100000;
    pick[uid]=1;if(paid)offers[uid]=true
   }

@@ -135,10 +135,10 @@ function starSeatLimits(s,sets,size,pins,deadline){
  }
  return {near,premium}
 }
-function spatialBound(s,sets,size,pins,costs,pt,ceiling,deadline){
+function spatialBound(s,sets,size,pins,costs,pt,ceiling,deadline,geometry=null){
  const ids=Object.keys(s.pick).map(Number),slots=Math.min(size-4*s.n,ids.length);
  if(!slots||ids.length>80)return ceiling;
- const limits=starSeatLimits(s,sets,size,pins,deadline);
+ const limits=geometry||starSeatLimits(s,sets,size,pins,deadline);
  if(!limits)return ceiling;
  const near=Math.min(slots,limits.near),high=Math.min(slots,limits.premium);
  const logic=teamLogic(s),sense=teamPerception(s),type=boards[s.board].name;
@@ -194,7 +194,7 @@ function spatialBound(s,sets,size,pins,costs,pt,ceiling,deadline){
  }
  const order=rows.map((_,i)=>i).sort((a,b)=>rows[b].cap-rows[a].cap);
  const coarse=Math.min(ceiling,bound(order,false));
- if(ids.length>19||slots>12)return coarse;
+ if(geometry||ids.length>19||slots>12)return coarse;
  // Refine by affordable subsets. A partial traversal is NOT an upper bound.
  const selected=[],fixed=pins.map(i=>s.grid[i]);
  let best=0,visited=0;
@@ -229,11 +229,11 @@ function solve(s,report,checkOnly=false){
  const locked=anchors.filter(i=>!s.open[i]);
  const cellError=reason=>report({error:'无法满足必开格子。'+reason});
  if(required.length&&locked.length>extra)return cellError('必开格与固定卡还需要 '+locked.length+' 格，当前可分配 '+extra+' 格。请增加格数或减少选择。');
- if(size>36||size<4*s.n+pins.length)return report({error:'格数不足以容纳角色和固定卡，请调整当前可解锁格数。'});
+ if(size>36||size<4*s.n+pins.length)return report({error:'格数不足以容纳角色和固定卡，请调整可解锁格数。'});
  const full={...s,open:cells.map(()=>true)};
  const sets=roleSets(extra?full:s).filter(pos=>!extra||locked.length+pos.flatMap(sq).filter(i=>!s.open[i]&&!locked.includes(i)).length<=extra);
  const pool=Object.keys(s.pick).map(Number).filter(id=>!seed.includes(id)),free=size-4*s.n-pins.length;
- if(!sets.length)return required.length?cellError('当前格数不能同时容纳所选格和角色的 2×2 位置，请增加格数或调整固定位置。'):report({error:'没有能容纳所有角色的 2×2 区域，请增加当前可解锁格数或减少上阵人数。'});
+ if(!sets.length)return required.length?cellError('当前格数不能同时容纳所选格和角色的 2×2 位置，请增加格数或调整固定位置。'):report({error:'没有能容纳所有角色的 2×2 区域，请增加可解锁格数或减少上阵人数。'});
  const shopping=!!s.shop?.budgeted,limitPT=shopping?s.shop.pt:0;
  const costs=Object.fromEntries(Object.keys(s.pick).map(uid=>[uid,cardCost(s,uid)]));
  const pinnedCost=layoutCost(s,seed);
@@ -295,10 +295,10 @@ function solve(s,report,checkOnly=false){
   }
  }
  const witness=constrained||required.length?firstFeasible():null;
- if(required.length&&!witness)return cellError('已检查角色位置、固定卡、必激活特性和连通路径。请增加当前可解锁格数或减少限制。');
+ if(required.length&&!witness)return cellError('已检查角色位置、固定卡、必激活特性和连通路径。请增加可解锁格数或减少限制。');
  if(constrained&&!witness){
   if(maxSpecial<must.length)return fail('需要 '+must.length+' 个特性格，当前格数和固定位置下最多可用 '+maxSpecial+' 个。普通格不能激活特性。');
-  return fail('已检查所有允许的角色位置、特性格和开格路径。可增加当前可解锁格数、解除固定位置或减少必选特性。')
+  return fail('已检查所有允许的角色位置、特性格和开格路径。可增加可解锁格数、解除固定位置或减少必选特性。')
  }
  if(checkOnly)return report({feasible:true});
  // Copies with the same card and base stars are interchangeable during search.
@@ -345,21 +345,21 @@ function solve(s,report,checkOnly=false){
    if(plans.length*perLayout>350000||plans.length>12000||performance.now()-start>budget*250){exact=false;break}
   }
   capacity=plans.length*perLayout;
-  if(!plans.length)return report({error:'按当前开格次数无法连通角色位，请增加当前可解锁格数。'})
+  if(!plans.length)return report({error:'按当前开格次数无法连通角色位，请增加可解锁格数。'})
  }else if(extra)capacity=0;
  // Big exhaustive runs can spend hours in the first region. Find a useful
  // incumbent across the whole board before traversing the complete tree.
  let warming=s.deep==='all'&&sets.length*perLayout>350000;
  const fallbackPlan=warming&&extra?layouts().next().value:null;
- if(warming&&extra&&!fallbackPlan)return report({error:'按当前开格次数无法连通角色位，请增加当前可解锁格数。'});
+ if(warming&&extra&&!fallbackPlan)return report({error:'按当前开格次数无法连通角色位，请增加可解锁格数。'});
  let bestCost=Infinity,backup,best=-1,bg,bp,n=0,rejected=0,then=performance.now(),bo,active=s.open,score=makeScorer(s);
- let restarts=0,branches=0,lastBest=start,enumerated=0;
+ let restarts=0,branches=0,lastBest=start,enumerated=0,repairs=0,skipped=0,pruned=0;
  function update(done=false){
   const now=performance.now();
   if(!bg||(!done&&now-then<200))return;
   const upper=stars&&done&&exact?Math.floor(best/10000):ceiling;
   then=now;report({g:bg,pos:bp,open:bo,backup,n,best,done,exact:exact&&!warming,upper,capacity,elapsed:(now-start)/1000,
-   warming,restarts,branches,enumerated,stalled:(now-lastBest)/1000})
+   warming,restarts,branches,enumerated,repairs,skipped,pruned,stalled:(now-lastBest)/1000})
  }
  function trial(g,pos){
   const cost=shopping?layoutCost(s,g):0;
@@ -368,7 +368,10 @@ function solve(s,report,checkOnly=false){
    return -Infinity
   }
   const v=score(g,pos);
-  if(v>best||v===best&&cost<bestCost){lastBest=performance.now();bestCost=cost;best=v;bg=g.slice();bp=pos.slice();bo=active}
+  if(v>best||v===best&&cost<bestCost){
+   if(!stars||Math.floor(v/10000)>Math.floor(best/10000))lastBest=performance.now();
+   bestCost=cost;best=v;bg=g.slice();bp=pos.slice();bo=active
+  }
   if((++n&2047)===0)update();
   return v
  }
@@ -398,17 +401,28 @@ function solve(s,report,checkOnly=false){
  }
  const rand=m=>Math.floor(rng()*m);
  function enumerate(){
+  const bounds=new Map();
+  const stopAtCap=stars&&s.deep==='all'&&(capacity>350000||!capacity);
   if(stars)groups.sort((a,b)=>cap(b[0])-cap(a[0]));
   const caps=groups.map(group=>cap(group[0]));
   for(const {pos,open} of plans||layouts()){
    if((++enumerated&255)===0)update();
    active=open;
    if(constrained&&!needSeats(pos,open))continue;
+   // With every open cell known, the optimistic seat counts tighten.
+   // Only these two counts vary in the coarse DP for this inventory.
+   if(stars&&bg&&perLayout>500&&pool.length+pins.length<=80){
+    const limits=starSeatLimits({...s,open},[pos],size,pins,Infinity);
+    const key=37*limits.near+limits.premium;
+    if(!bounds.has(key))bounds.set(key,spatialBound(s,[pos],size,pins,costs,limitPT,ceiling,Infinity,limits));
+    if(bounds.get(key)<Math.floor(best/10000)){pruned++;continue}
+   }
    const spots=slots(pos,open),g=seed.slice();
    const used=groups.map(()=>0);
    function place(first,left,spent=pinnedCost,bound=fixedStars){
     if((++branches&16383)===0)update();
     if(stars&&bg){
+     if(stopAtCap&&Math.floor(best/10000)===ceiling)return;
      let high=bound,need=left;
      for(let j=0;need&&j<groups.length;j++){
       const take=Math.min(need,groups[j].length-used[j]);
@@ -431,6 +445,7 @@ function solve(s,report,checkOnly=false){
     }
    }
    for(let count=k;count>=minimum;count--)place(0,count)
+   if(stopAtCap&&bg&&Math.floor(best/10000)===ceiling)break
   }
  }
  if(!exact||warming){
@@ -453,6 +468,43 @@ function solve(s,report,checkOnly=false){
   }
   let rounds=0,stale=0,local,nextReset=start+3000;
   const deep=budget>3;
+  const end=start+budget*1000,tabu=new Set(),groupOf=new Map();
+  groups.forEach((group,j)=>group.forEach(id=>groupOf.set(id,j+1)));
+  // Recent local optima only. Never suppress a global trial or an exact branch.
+  function repeated(entry){
+   const key=entry.pos.join()+':'+cells.map(i=>entry.open[i]?groupOf.get(entry.g[i])||0:-1).join();
+   if(tabu.has(key)){skipped++;return true}
+   if(tabu.size>=4096)tabu.delete(tabu.values().next().value);
+   tabu.add(key);return false
+  }
+  // Freeze the rest of a promising board and search a small neighborhood
+  // jointly, including replacements from the bench and empty seats.
+  function repair(entry){
+   const {pos,open}=entry,g=entry.g.slice(),free=slots(pos,open);
+   if(free.length<2)return;
+   const pivot=free[rand(free.length)],kind=repairs++%3;
+   const edge=edges[pos[rand(pos.length)]]||[];
+   const weight=i=>kind===0?+edge.includes(i):kind===1?+special[i]:+areas[pivot][5].includes(i);
+   const patch=shuffle(free).sort((a,b)=>weight(b)-weight(a)).slice(0,budget>=60?5:4);
+   const items=patch.map(i=>g[i]);
+   items.push(...shuffle(pool.filter(id=>!g.includes(id))).slice(0,2));
+   if(!items.includes(0)&&(stars||shopping||extra))items.push(0);
+   active=open;
+   let tried=0;
+   function place(at){
+    if(at===patch.length){tried++;visit(g,pos);return}
+    const seen=new Set();
+    for(let j=at;j<items.length;j++){
+     const id=items[j],key=groupOf.get(id);
+     if(seen.has(key))continue;
+     seen.add(key);items[j]=items[at];items[at]=id;
+     g[patch[at]]=id;place(at+1);
+     items[at]=items[j];items[j]=id;
+     if(tried>=1600||performance.now()>=end)return
+    }
+   }
+   place(0)
+  }
   let tour=[],cursor=0;
   function visit(g,pos){
    const v=trial(g,pos);
@@ -482,12 +534,20 @@ function solve(s,report,checkOnly=false){
    const prior=best;
    local=null;
    // Reserve independent restarts even when a very good early solution exists.
+   const extended=deep&&performance.now()-start>=3000;
    const opening=!restarts&&rounds<starts.length*4?starts[rounds%starts.length]:null;
    const parent=elite.length&&!opening&&rounds%4&&stale%40<32?elite[Math.floor(rng()**2*elite.length)]:null;
    const explore=!parent&&restarts%2===1;
    let pos=parent?parent.pos:sets[rand(sets.length)];
    if(explore){
-    if(cursor>=tour.length){tour=shuffle(sets.slice());cursor=0}
+    if(cursor>=tour.length){
+     tour=shuffle(sets.slice());cursor=0;
+     if(extended&&stars){
+      const potential=new Map(starts.map(x=>[x.pos.slice().sort((a,b)=>a-b).join(),x.rank]));
+      const priority=new Map(tour.map(p=>[p,potential.get(p.slice().sort((a,b)=>a-b).join())||0]));
+      tour.sort((a,b)=>priority.get(b)-priority.get(a))
+     }
+    }
     pos=tour[cursor++]
    }
    if(opening)pos=opening.pos;
@@ -584,6 +644,10 @@ function solve(s,report,checkOnly=false){
      else if(!target)occupied[ai]=j
     }else{g[i]=old;if(!outside)g[j]=target}
    }
+   // An identical local optimum has already had a complete polishing pass.
+   if(extended&&local&&local.v>-Infinity&&repeated(local)){
+    stale+=4;rounds++;continue
+   }
    // Finish promising small layouts with a complete swap/substitution pass.
    if(k&&k<=12&&pool.length<=24&&local.v>=(elite[limit-1]?.v??0)){
     const candidate=local.g.slice(),bench=pool.filter(id=>!candidate.includes(id));
@@ -627,6 +691,7 @@ function solve(s,report,checkOnly=false){
      if(next<v)g[i]=id;else v=next
     }
    }
+   if(extended&&local&&local.v>-Infinity&&rounds%4===0&&performance.now()<end)repair(local)
    retain(local);
    stale=best>prior?0:stale+1;
    rounds++
@@ -639,7 +704,7 @@ function solve(s,report,checkOnly=false){
   enumerate()
  }
  if(!bg&&constrained)return fail("未找到符合条件的布局。");
- if(!bg)return report({error:'没有符合开格顺序及固定位置的排布，请增加当前可解锁格数。'});
+ if(!bg)return report({error:'没有符合开格顺序及固定位置的排布，请增加可解锁格数。'});
  update(true)
 }
 onmessage=e=>solve(e.data,d=>postMessage(d),e.data.checkOnly===true);

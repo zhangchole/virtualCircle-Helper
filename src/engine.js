@@ -77,7 +77,7 @@ function boardEffects(board,pos,k,stars){
 }
 function teamPerception(state){
  const active=state.roles.reduce((sum,r)=>sum+r[2],0);
- const bench=state.board>=14000?(state.bench||[]).reduce((sum,name)=>sum+(state.members[name]?.actual?.[1]||0),0):0;
+ const bench=(state.bench||[]).reduce((sum,name)=>sum+(state.members[name]?.actual?.[1]||0),0);
  return state.teamSense??(active+bench)
 }
 // Trait activation is independent of adjacent stat recipients and star bonuses.

@@ -40,6 +40,64 @@ try{
  const snapshot=reload(null);
  assert.equal(reload(snapshot),'ready');
  console.log('Saved inventory reload, board unlock and picker passed');
+ Function('document','window','localStorage','assert','setTimeout',code+`
+  changeBoard(14002);toggleMember('星瞳');pick(93202);
+  assert.deepEqual(resetPrefs,{manual:false,pins:false,required:false});
+  s.open=cells.map(()=>true);s.steps=unlockRoute(s.board,s.open).steps;
+  s.planned=s.steps.filter(i=>i!==35);s.pos=[0];s.rolePins={'星瞳':0};
+  s.grid[5]=93202;s.pins=[5];s.requiredCells=[34];
+  const old=JSON.stringify(s);
+  for(const manual of [false,true])for(const pins of [false,true])for(const required of [false,true]){
+   setResetPref('manual',manual);setResetPref('pins',pins);setResetPref('required',required);
+   resetBoard();
+   assert.equal(s.open[35],manual);assert.equal(s.grid[5],pins?93202:0);
+   assert.equal(s.rolePins['星瞳'],pins?0:undefined);
+   if(pins)assert.equal(s.pos[0],0);
+   assert.equal(s.open[5],pins);assert.deepEqual(s.requiredCells,required?[34]:[]);if(!manual&&!pins)assert(!s.open[34]);
+   assert(unlockRoute(s.board,s.open).legal);
+   assert.equal(spentCells()+s.expand,26);
+   resetBoard();assert.equal(spentCells()+s.expand,26);assert.deepEqual(s.requiredCells,required?[34]:[]);
+   undo();undo();assert.equal(JSON.stringify(s),old);
+  }
+  console.log('Reset settings: all eight combinations, connectivity, quota and undo passed')
+ `)(document,{addEventListener:noop},{getItem:()=>null,setItem:noop},assert,noop);
+
+ const squad=Function('document','window','localStorage','setTimeout','assert',code+`
+  if(!teamNames().length){
+   changeBoard(14002);
+   for(const name of ['星瞳','扇宝','七海','雪糕','宣小纸'])toggleMember(name);
+   teamNames().forEach((_,k)=>editRole(k,2,{value:String(100*(k+1))}));
+   assert.equal(s.n,3);assert.equal(s.bench.length,1);
+   assert.equal($('players').innerHTML.match(/class="member"/g).length,4);
+   editRole(3,1,{value:'700'});editRole(3,3,{value:'900'});
+   const style=battleStyles['雪糕'][0].id;
+   changeStyle(3,style);
+   setStarter(2,{checked:false});setStarter(3,{checked:true});
+   assert.deepEqual(s.roles[2],['雪糕',700,400,900]);
+   setStarter(3,{checked:false});setStarter(2,{checked:true});
+   assert.equal(s.members['雪糕'].styleId,style);
+   return JSON.stringify(s)
+  }
+  assert.equal(teamNames().length,4);
+  assert.equal(teamPerception(s),1000);
+  changeBoard(13002);
+  assert.equal(teamNames().length,4);
+  assert.equal(teamPerception(s),1000);
+  $('teamSense').oninput({target:{value:'800'}});
+  assert.equal(teamPerception(s),800);
+  $('teamSense').oninput({target:{value:''}});
+  assert.equal(teamPerception(s),1000);
+  toggleMember('雪糕');assert.equal(teamPerception(s),600);
+  toggleMember('宣小纸');assert.equal(teamNames().length,4);
+  showGuide();assert($('content').innerHTML.includes('固定位置'));
+  return 'ready'
+ `);
+ const loadSquad=raw=>squad(document,{addEventListener:noop},{getItem:k=>k==='virtualring.box.v1'?raw:null,setItem:noop},noop,assert);
+ const four=loadSquad(null);
+ assert.equal(loadSquad(four),'ready');
+ const over=JSON.parse(four);
+ over.bench.push('宣小纸');over.members['宣小纸']={actual:[0,500,0]};
+ assert.equal(loadSquad(JSON.stringify(over)),'ready');
  Function('document','window','localStorage','assert','setTimeout','Worker',code+`
   changeBoard(14002);toggleMember('星瞳');pick(93202);
   s.expand=2;s.grid[15]=93202;draw();
@@ -108,6 +166,8 @@ try{
   assert(move(1,15));assert(!move(15,12)); // initial cell
   assert.equal(s.expand,0);assert($('nextLegend').hidden);
   changeBoard(14002);set(2);run();
+  assert(!worker);assert($('content').innerHTML.includes('确认队伍感知'));
+  $('acceptSense').onclick();assert(worker&&senseConfirmed);
   const planned=s.open.slice();planned[1]=planned[2]=true;
   worker.onmessage({data:{g:s.grid.slice(),pos:s.pos.slice(),open:planned,done:true,n:1,elapsed:.1}});
   assert.equal(s.expand,0);assert.equal(count(),12);
@@ -135,6 +195,10 @@ try{
    s.open=cells.map(i=>!extra||i!==35);s.steps=unlockRoute(s.board,s.open).steps;
    s.expand=extra;s.pos=[14,0,28];s.planned=[];draw();
    run();
+   if(!senseConfirmed&&!skipSense){
+    assert(!worker);$('skipSense').checked=true;$('acceptSense').onclick();
+    assert(skipSense);senseConfirmed=false
+   }
    const old=JSON.stringify(s);
    worker.onmessage({data:{g:s.grid.slice(),pos:[0,14,28],open:cells.map(()=>true),done,n:1,elapsed:.01}});
    assert.deepEqual(s.pos,[14,0,28]);
@@ -260,7 +324,10 @@ try{
  assert.equal(copies(93202).length,2);assert.equal(copies(93302).length,1);
  assert.equal(Object.keys(s.shop.offers).length,2);
  assert(Object.keys(s.pick).every(uid=>cardCost(s,uid)===0));
- Object.assign(s,planInventory(offers,true,360));
+ const again=planInventory(offers,true,360);
+ assert.equal(Object.keys(again.pick).length,6);
+ assert.equal(Object.keys(again.shop.offers).length,4);
+ Object.assign(s,planInventory(offers,true,360,true));
  assert.equal(copies(93202).length,2);
  const paid=copies(93202).find(id=>cardCost(s,id));
  assert.equal(cardCost(s,paid),360);assert.equal(cardCost(s,93202),0);

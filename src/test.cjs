@@ -494,7 +494,7 @@ assert.equal(teamPerception(sub),610);
 const partial=makeScorer(sub)(sub.grid,sub.pos,true);
 assert.equal(partial.logic,180);assert.equal(partial.rows[0].bonus,2);
 sub.teamSense=0;assert.equal(teamPerception(sub),0);
-sub.teamSense=null;sub.board=13002;assert.equal(teamPerception(sub),250);
+sub.teamSense=null;sub.board=13002;assert.equal(teamPerception(sub),610);
 console.log('Required traits, remote activation, pinned duplicates, bench perception and active-only logic passed')
 
 // Six card slots remain. B2:C3 covers two special cells and only E4 remains.
@@ -605,6 +605,8 @@ console.log('Remote traits and inline PvP lineup 3 → 2 → 1 → 2 → 3 passe
  let proof;
  solve(corner,d=>proof=d);
  assert(proof.done&&!proof.exact&&proof.upper===19&&Math.floor(proof.best/10000)===19);
+ solve({...corner,deep:'all'},d=>proof=d);
+ assert(proof.done&&proof.exact&&proof.upper===19&&proof.branches<100);
  const kinds=Object.keys(cards).map(Number);
  let checked=0;
  for(const board of Object.keys(boards).map(Number))for(const [i,id] of kinds.entries()){
@@ -660,4 +662,16 @@ console.log('Remote traits and inline PvP lineup 3 → 2 → 1 → 2 → 3 passe
   assert(end.done&&!end.exact&&end.restarts>0&&end.elapsed>=Number(deep))
  }
  console.log('Deep restarts preserve the best score and exhaustive search completes after warm-up')
+}
+{
+ let ticks=0,result;
+ const search=Function('performance',src+';return solve')({now:()=>ticks+=0.15});
+ const s={...rerun,planned:[],deep:'15',fixed:true,pins:[1],must:[93202]};
+ search(s,d=>result=d);
+ assert(result.done&&result.repairs>0&&result.skipped>0);
+ assert.deepEqual(result.pos,s.pos);
+ assert.equal(result.g[1],s.grid[1]);
+ assert.equal(new Set(result.g.filter(Boolean)).size,result.g.filter(Boolean).length);
+ assert.equal(makeScorer(s)(result.g,result.pos),result.best);
+ console.log('Deep repairs and duplicate filtering preserve pinned roles and a mandatory card')
 }

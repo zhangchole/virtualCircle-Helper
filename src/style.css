@@ -327,15 +327,15 @@ dialog:has(#reader){overflow:hidden;padding:18px 20px;max-height:94vh}
  .searchSetup{flex:none;display:grid;grid-template-columns:1fr 1fr 1.15fr;gap:5px 8px;padding:10px 13px 12px;border-top:1px solid var(--edge);background:#fcfcff}
  .searchSetup hr{display:none}
  .searchSetup .line{display:grid;gap:4px;min-width:0;grid-row:1;grid-template-columns:100%}
- .searchSetup #teamSense,.searchSetup #deep,.searchSetup #expand{width:100%;height:34px;padding:3px 5px;text-align:left}
+ .searchSetup #teamSense{width:100%;height:34px;padding:3px 5px;text-align:left}
  .searchSetup #attr,.searchSetup .attrnote{grid-column:1/-1;margin:0;line-height:1.45}
  .searchSetup #attr{grid-row:2}
  .searchSetup .attrnote{font-size:12px}
  .boardpane{padding:10px 4%}
  .boardhead{padding-bottom:7px;margin-bottom:8px}
  .legend{margin-top:7px}
- .board{max-width:min(540px,max(282px,100dvh - 245px))}
- .planner:has(#progress:not(:empty))+.boardpane .board{max-width:min(540px,max(270px,100dvh - 280px))}
+ .board{max-width:min(540px,max(282px,100dvh - 285px))}
+ .planner:has(#progress:not(:empty))+.boardpane .board{max-width:min(540px,max(270px,100dvh - 320px))}
  .right h2{gap:5px;white-space:nowrap}
  .right .filters{padding:10px}
  .right .catalog{padding-inline:9px}
@@ -371,7 +371,7 @@ dialog:has(#reader){overflow:hidden;padding:18px 20px;max-height:94vh}
  .member{padding-block:5px;row-gap:3px}
  .member .stylePicker select,.training input{height:28px}
  .searchSetup{padding-block:7px;row-gap:3px}
- .searchSetup #teamSense,.searchSetup #expand,.searchSetup #deep{height:30px}
+ .searchSetup #teamSense{height:30px}
 }
 @media(min-width:981px) and (max-height:680px){
  .left h2,.right h2{padding-block:6px}
@@ -641,3 +641,87 @@ dialog:has(.start-notice){width:min(560px,94vw);max-height:94dvh;padding:24px;li
  .requiredHead strong{font-size:13px}
 }
 #expand:read-only{background:#f0f1f7;color:#636880;cursor:not-allowed}
+#guide{margin-left:auto;color:var(--v);padding:5px 10px;font-size:14px;white-space:nowrap}
+#advanced{margin-left:0}
+.advancedWarning{background:#fff6e5;color:#884600;border-radius:8px;padding:10px 12px;font-size:13px;line-height:1.6}
+.usageGuide h4{margin:16px 0 4px;color:var(--v)}
+.usageGuide p{font-size:14px;line-height:1.7;margin:0}
+.importMode{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:12px 0}
+.importMode label{display:block;border:1px solid var(--edge);padding:11px;border-radius:10px;cursor:pointer;font-weight:700}
+.importMode label:has(:checked){border-color:var(--v);color:var(--v);background:#f4f1ff}
+#reader .importMode input{accent-color:var(--v);vertical-align:middle;width:16px;height:16px;margin:0 7px 2px 0}
+.importMode small{display:block;margin-top:5px;color:var(--muted);font-size:12px;font-weight:400}
+#lineup:not([hidden]){flex-wrap:wrap;justify-content:flex-start;column-gap:12px;max-height:100px;overflow:auto}
+@media(max-width:640px){#guide{font-size:12px;padding:4px 6px;margin-left:0}.top .brand{width:100%}.importMode label{padding:8px}}
+
+.searchSetup{grid-template-columns:1fr}
+.searchSetup .line{display:flex;align-items:center;justify-content:space-between}
+.searchSetup #teamSense{width:38%;text-align:center}
+/* Shared columns keep the editing and search controls aligned. */
+.planner{container-type:inline-size;--tool-bg:#f7f8fd;--tool-edge:#e1e4f1;--tool-ink:#393956}
+.planner .boardtools,.planner .solveTools{display:grid;grid-template-columns:1.65fr .85fr .85fr 1.65fr;align-items:center;gap:6px;margin:0}
+.planner .solveTools{margin-top:6px}
+.planner .boardtools .seg{display:grid;grid-template-columns:1fr 1.35fr;background:none;padding:0;gap:6px;height:34px}
+.planner .boardtools button,.planner .boardtools>button:not(#go),.solveTools #objective,.unlockSetup,.searchField{
+ display:flex;align-items:center;justify-content:center;min-width:0;height:34px;padding:0 2px;border-radius:8px;border:1px solid var(--tool-edge);
+ background:var(--tool-bg);color:var(--tool-ink);font-size:13px;font-weight:600;box-shadow:none
+}
+.planner .boardtools button:hover:not(:disabled),.planner .boardtools>button:not(#go):hover:not(:disabled),.solveTools #objective:hover,.unlockSetup:hover,.searchField:hover{background:#f1efff;border-color:#c9c1ff}
+.planner .boardtools .seg button.on{background:#edeaff;color:var(--v);border-color:#bcb0ff}
+.planner .boardtools button:disabled{opacity:.5}
+.planner .unlockSetup,.planner .searchField{justify-content:space-between;padding:0 6px 0 9px;gap:4px}
+.unlockSetup label,.searchField label{white-space:nowrap;font-size:12px;color:#626580;font-weight:600}
+.unlockSetup label{cursor:help}
+.unlockSetup #expand,.searchField #deep{min-width:0;height:24px;padding:0 2px;border:none;border-radius:0;border-left:1px solid #dbdeed;background:transparent;font-size:13px;color:var(--tool-ink);font-weight:600}
+.unlockSetup #expand{width:38%;text-align:center}
+.searchField{grid-column:2/4}
+.searchField #deep{flex:1;width:0;text-align:center}
+.planner :is(.unlockSetup,.searchField):focus-within{outline:2px solid #aa9afa;outline-offset:1px}
+.unlockSetup #expand:focus,.searchField #deep:focus{outline:none;box-shadow:none}
+.solveTools #objective{grid-column:1;width:100%;display:block;padding:0 5px;text-align:center}
+.solveTools #go{width:100%;height:34px;padding:0 4px}
+@container(max-width:500px){
+ .planner .boardtools{grid-template-columns:1.6fr .6fr .6fr 1.7fr;gap:3px}
+ .planner .boardtools .seg{gap:3px}
+ .planner .boardtools button,.planner .boardtools>button:not(#go),.solveTools #objective,.searchField #deep,.solveTools #go{font-size:12px;padding-inline:1px}
+ .planner .unlockSetup,.planner .searchField{padding-inline:4px}
+ .solveTools .searchField label{position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}
+ .searchField #deep{border:0}
+}
+@container(max-width:375px){
+ .planner .boardtools{grid-template-columns:1.7fr .8fr .8fr}
+ .planner .unlockSetup{grid-column:1/-1;justify-content:center;gap:14px}
+ .unlockSetup #expand{width:70px}
+ .planner .solveTools{grid-template-columns:1.2fr 1.15fr 1fr;gap:3px}
+ .searchField{grid-column:2}
+}
+
+
+#dialog:has(.senseConfirm){width:min(468px,94vw);padding:24px;border-radius:18px;box-shadow:0 18px 70px #19113b30}
+#dialog:has(.senseConfirm) .close{right:16px;top:16px;width:30px;height:30px;padding:0;background:#f5f6fa;border:0;border-radius:50%;color:#65667b;line-height:1}
+.senseConfirm{line-height:1.5;font-size:14px}
+.senseConfirm h3{margin:0;font-size:20px;line-height:1.4}
+.senseConfirm p{margin:0;color:#61647c;font-size:13px;line-height:1.65}
+.senseConfirm .senseIntro{margin:6px 0 16px}
+.senseStats{display:grid;grid-template-columns:1fr 1fr;align-items:center;padding:18px 20px;border-radius:14px;background:linear-gradient(110deg,#f1edff,#f8f8ff);border:1px solid #e7e2fc;font-variant-numeric:tabular-nums}
+.senseMain span,.senseParts span{font-size:13px;color:#565973}
+.senseMain small{display:inline-block;margin-left:4px;background:#e6dfff;color:#5633c7;padding:2px 7px;border-radius:6px;font-size:11px;font-weight:600}
+.senseMain strong{display:block;color:#5834d7;font-size:36px;line-height:1.1;margin-top:6px;letter-spacing:-1px}
+.senseParts{padding-left:20px;border-left:1px solid #dcd6f5;display:grid;gap:9px}
+.senseParts div{display:flex;align-items:center;justify-content:space-between;gap:5px}
+.senseParts b{font-size:16px}
+.senseConfirm .senseTip,.senseConfirm .advancedWarning{margin-top:12px}
+.senseConfirm .advancedWarning{color:#884600}
+.senseActions{margin-top:20px;border-top:1px solid #ececf4;padding-top:16px;display:flex;gap:8px;align-items:center}
+.senseActions label{display:flex;align-items:center;gap:6px;margin-right:auto;color:#65677e;cursor:pointer;font-size:13px}
+.senseActions #skipSense{margin:0;width:16px;height:16px;accent-color:var(--v)}
+.senseActions button{margin:0;width:auto;height:38px;box-shadow:none;padding:0 14px;font-size:14px;border-radius:9px}
+@media(max-width:450px){
+ #dialog:has(.senseConfirm){padding:18px}
+ .senseStats{padding:14px 10px;grid-template-columns:1.1fr 1fr}
+ .senseParts{padding-left:10px}
+ .senseMain small{margin-left:0;padding:2px 4px}
+ .senseMain strong{font-size:30px}
+ .senseActions{display:grid;grid-template-columns:1fr 1.35fr;gap:12px 8px}
+ .senseActions label{grid-column:1/-1}
+}

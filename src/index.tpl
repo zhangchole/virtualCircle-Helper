@@ -5,7 +5,7 @@
 -->
 <head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>虚环 · 芯盒排布助手</title><style>/*CSS*/</style></head>
 <body>
-<header><div class="wrap top"><h1 class="brand"><svg width="37" height="37" viewBox="0 0 40 40"><path fill="#6538eb" d="M1 11 20 0l19 11-19 11zM1 16l16 9v14L1 30zM39 16l-16 9v14l16-9z"/><path fill="white" d="m12 11 8-5 8 5-8 5z"/></svg><div>虚环 <span>/</span> 芯盒排布助手</div></h1><button id="advanced" aria-haspopup="dialog" onclick="advancedOptions()">高级选项</button><button id="newRound" aria-haspopup="dialog" onclick="confirmNewRound()">新一局</button></div></header>
+<header><div class="wrap top"><h1 class="brand"><svg width="37" height="37" viewBox="0 0 40 40"><path fill="#6538eb" d="M1 11 20 0l19 11-19 11zM1 16l16 9v14L1 30zM39 16l-16 9v14l16-9z"/><path fill="white" d="m12 11 8-5 8 5-8 5z"/></svg><div>虚环 <span>/</span> 芯盒排布助手</div></h1><button id="guide" aria-haspopup="dialog" onclick="showGuide()">公告与指南</button><button id="advanced" aria-haspopup="dialog" onclick="advancedOptions()">高级选项</button><button id="newRound" aria-haspopup="dialog" onclick="confirmNewRound()">新一局</button></div></header>
 <main class="wrap">
 <div class="layout">
 <section class="left pane">
@@ -21,13 +21,11 @@
 <div class="attrnote" id="senseHint">含上阵和场下角色，直接填全队总和。</div>
 <div id="attr"></div>
 
-<hr><div class="line"><label for="expand">当前可解锁格数</label><input id="expand" type="number" min="0" max="36" placeholder="0"></div>
-<div id="expandNote" class="attrnote"></div>
-<div class="line"><label for="deep">搜索方式</label><select id="deep"><option value="3">快速 · 3 秒</option><option value="15">深入 · 15 秒</option><option value="60">深入 · 60 秒</option><option value="all">强制穷举</option></select></div>
 </div></div></section>
 <section class="center">
 <div class="planner">
-<div class="boardtools"><div class="seg"><button id="move" onclick="mode('move')">移动</button><button id="pin" onclick="mode('pin')" title="点选角色或心得卡，固定或解除固定">固定位置</button></div><button onclick="resetBoard()" title="恢复芯盒初始格，保留阵容和候选卡">重置</button><button onclick="undo()" id="undo">撤销</button><select id="objective" aria-label="自动排布目标"><option value="fit">角色收益优先</option><option value="stars">总星数优先</option></select><button class="primary" id="go" onclick="run()">自动排布</button></div>
+<div class="boardtools"><div class="seg"><button id="move" onclick="mode('move')">移动</button><button id="pin" onclick="mode('pin')" title="点选角色或心得卡，固定或解除固定">固定位置</button></div><button onclick="resetBoard()" title="按高级选项重置棋盘">重置</button><button onclick="undo()" id="undo">撤销</button><div class="unlockSetup" id="unlockSetup"><div><label for="expand">可解锁格数</label><div id="expandNote" hidden></div></div><input id="expand" type="number" min="0" max="36" placeholder="0" aria-describedby="expandNote"></div></div>
+<div class="solveTools"><select id="objective" aria-label="自动排布目标"><option value="fit">角色收益优先</option><option value="stars">总星数优先</option></select><div class="searchField" title="建议先用 3 秒快排，可重置后多试几次，或选 60 秒深入搜索。15 秒提升可能有限，强制穷举可能耗时很久。"><label for="deep">搜索方式</label><select id="deep"><option value="3">快速 · 3 秒</option><option value="15">深入 · 15 秒</option><option value="60">深入 · 60 秒</option><option value="all">强制穷举</option></select></div><button class="primary" id="go" onclick="run()">自动排布</button></div>
 <div id="progress" role="status"></div>
 </div>
 <div class="boardpane" id="boardPane"><div class="boardhead"><div><span id="bname"></span><small id="unlocks"></small></div><div class="boardActions"><button id="requiredButton" onclick="editRequired()">必开格子</button><button id="savedLayouts" onclick="openLayouts()" aria-haspopup="dialog">历史方案</button></div><div id="total"></div></div>

@@ -43,13 +43,13 @@ function startBoard(state,id,budget=0){
  state.expand=budget;state.planned=[];state.board=Number(id);state.open=boards[id].open.slice();state.steps=[];
  state.pins=[];state.rolePins={};state.requiredCells=[];state.fixed=false;state.grid.fill(0);
  const names=state.roles.map(r=>r[0]);
- state.bench=[...names.slice(boards[id].max),...(state.bench||[])].slice(0,3-Math.min(names.length,boards[id].max));
+ state.bench=[...names.slice(boards[id].max),...(state.bench||[])];
  syncTeam(state,names.slice(0,boards[id].max));
  state.pos=roleSets(state,false)[0]||[];
  return state
 }
 let s=startBoard({grid:cells.map(()=>0),deep:'3',objective:'fit',pick:{},roles:[],members:{},n:0},13001),cardFilter=0,action='move',selected=-1,worker=null,historyStack=[],stats,toastTimer,pending=0;
-const key='virtualring.box.v1';
+const key='virtualring.box.v1',teamLimit=4;
 function check(x){
  const num=(n,max)=>Number.isInteger(n)&&n>=0&&n<=max;
  if(!Object.hasOwn(boards,x.board)||!Number.isInteger(x.board)||!num(x.n,boards[x.board].max)||x.n<0||!['3','15','60','all'].includes(x.deep)||typeof x.fixed!=='boolean'||!Array.isArray(x.roles)||x.roles.length!==x.n||!x.roles.every(r=>Array.isArray(r)&&r.length===4&&typeof r[0]==='string'&&r[0].length<=8&&r.slice(1).every(n=>num(n,9999))))throw Error();
@@ -82,7 +82,7 @@ try{let saved=JSON.parse(localStorage.getItem(key));if(saved){
  const legacy=!saved.members;
  saved.rolePins??={};
  saved.requiredCells=cells.filter(i=>!boards[saved.board].open[i]&&Array.isArray(saved.requiredCells)&&saved.requiredCells.includes(i));
- saved.bench=[...new Set(Array.isArray(saved.bench)?saved.bench:[])].filter(name=>Object.hasOwn(roster,name)&&saved.members?.[name]&&!saved.roles.some(r=>r[0]===name)).slice(0,3-saved.n);
+ saved.bench=[...new Set(Array.isArray(saved.bench)?saved.bench:[])].filter(name=>Object.hasOwn(roster,name)&&saved.members?.[name]&&!saved.roles.some(r=>r[0]===name)).slice(0,teamLimit-saved.n);
  saved.must=[...new Set(Array.isArray(saved.must)?saved.must:[])].filter(id=>Number.isInteger(id)&&cards[id]?.battle&&Object.keys(saved.pick).map(baseId).includes(id));
  if(saved.fixed){
   saved.pos.forEach((p,k)=>saved.rolePins[saved.roles[k][0]]=p);
@@ -120,12 +120,39 @@ function changeBoard(id){
 function spentCells(){
  return s.open.filter((open,i)=>open&&!boards[s.board].open[i]).length
 }
+const resetPrefs={manual:false,pins:false,required:false};
+for(const key of Object.keys(resetPrefs)){
+ try{resetPrefs[key]=localStorage.getItem('virtualring.reset.'+key)==='1'}catch{}
+}
+function setResetPref(key,on){
+ resetPrefs[key]=on;
+ try{localStorage.setItem('virtualring.reset.'+key,on?'1':'0')}catch{}
+}
 function resetBoard(){
- // Derive the total from the board, including older saves with top-ups.
  const budget=spentCells()+s.expand;
- const hadPins=s.pins.length||Object.keys(s.rolePins).length||s.requiredCells.length;
+ const requiredCells=resetPrefs.required?s.requiredCells.slice():[];
+ const pins=resetPrefs.pins?s.pins.slice():[];
+ const rolePins=resetPrefs.pins?{...s.rolePins}:{};
+ const grid=s.grid.map((id,i)=>pins.includes(i)?id:0);
+ const oldPos=s.pos.slice(),hadPins=pins.length||Object.keys(rolePins).length;
+ // Treat every optional cell as removable, then reconnect the retained anchors.
+ const steps=unlockRoute(s.board,s.open,s.steps).steps;
+ const manual=new Set(resetPrefs.manual?steps.filter(i=>!s.planned?.includes(i)):[]);
+ const keep=new Set([...manual,...pins,...Object.values(rolePins).flatMap(sq)]);
+ const retained=()=>planningBase({...s,steps,planned:steps.filter(i=>!keep.has(i))});
+ let base=retained();
+ let pos=roleSets({...s,open:base.open,rolePins,pins,fixed:false},false)[0];
+ // If a pinned character cannot be rendered alone, temporarily accommodate
+ // the other characters. Their extra cells remain replannable.
+ if(!pos&&Object.keys(rolePins).length&&valid(s)){
+  oldPos.flatMap(sq).forEach(i=>keep.add(i));
+  base=retained();pos=oldPos
+ }
  before();startBoard(s,s.board,budget);action='move';
- toast(hadPins?'已重置棋盘并清除固定位置和必开格子，可撤销恢复':'已回到初始格，卡片留在候选区');render()
+ Object.assign(s,{requiredCells,pins,rolePins,grid,pos:pos||[],open:base.open,steps:base.steps,
+  planned:base.steps.filter(i=>!manual.has(i)),expand:budget-base.steps.length});
+ render();
+ toast('已重置'+(manual.size?' · 保留手动开格 '+manual.size+' 格':'')+(hadPins?' · 已保留固定位置':'')+(requiredCells.length?' · 保留必开 '+requiredCells.length+' 格':'')+' · 可撤销')
 }
 function syncTeam(state,names){
  for(const [name,m] of Object.entries(state.members)){
@@ -164,8 +191,8 @@ function importTeam(state){
 function toggleMember(name){
  const names=s.roles.map(r=>r[0]),index=names.indexOf(name);
  const bench=s.bench??=[];
+ if(index<0&&!bench.includes(name)&&names.length+bench.length>=teamLimit)return toast('队伍最多 4 人，请先移除一名队员');
  if(bench.includes(name)){before();s.teamOrder=teamNames().filter(n=>n!==name);s.bench=bench.filter(n=>n!==name);delete s.members[name].styleId;render();return}
- if(index<0&&names.length+bench.length>=3)return toast('队伍已满，请先点一名队员移出队伍');
  before();
  if(index>=0){s.teamOrder=teamNames().filter(n=>n!==name);delete s.rolePins[name];names.splice(index,1);s.pos.splice(index,1)}
  else if(names.length>=boards[s.board].max){
@@ -234,7 +261,7 @@ function setStarter(k,box){
 }
 function drawTeam(){
  const bench=s.bench||[];
- $('teamCount').textContent='上场 '+s.n+' / 队伍 '+(s.n+bench.length);
+ $('teamCount').textContent='上场 '+s.n+' / 队伍 '+(s.n+bench.length)+' / '+teamLimit;
  $('pool').innerHTML=Object.keys(roster).map(name=>{
   const active=s.roles.some(r=>r[0]===name),off=bench.includes(name);
   return `<button class="${off?'bench':''}" aria-pressed="${active||off}" onclick="toggleMember('${name}')">${name}${off?'·替':''}</button>`
@@ -269,10 +296,10 @@ $('teamSense').oninput=e=>{
  before();s.teamSense=value;draw()
 };
 function showTeamSense(){
- const input=$('teamSense'),pvp=s.board>=14000,auto=s.teamSense==null;
- input.value=auto?(pvp?stats.sense:''):s.teamSense;
- input.placeholder=auto&&!pvp?'估算 '+stats.sense:'全队总和';
- $('senseHint').textContent=pvp?(auto?'自动合计全队感知（含替补），可手动修改。':'已手动填写，清空后恢复自动合计。'):'含上阵和场下角色，直接填全队总和。'
+ const input=$('teamSense'),auto=s.teamSense==null;
+ input.value=auto?stats.sense:s.teamSense;
+ input.placeholder='全队总和';
+ $('senseHint').textContent=auto?'自动合计上场和替补感知，未填按 0 计算。':'已手动填写，清空后恢复自动合计。'
 }
 $('teamSense').onblur=showTeamSense;
 function chooseObjective(value){
@@ -282,19 +309,22 @@ function chooseObjective(value){
  persist()
 }
 $('objective').onchange=e=>chooseObjective(e.target.value);
-$('deep').onchange=e=>{stop();s.deep=e.target.value;persist()}
-const resetFirst='本局已开格，请先点击「重置」再修改当前可解锁格数';
+$('deep').onchange=e=>{
+ stop();s.deep=e.target.value;persist();
+ if(s.deep==='15')toast('15 秒的提升可能有限，可多试几次快排，或选 60 秒深入搜索。');
+ if(s.deep==='all')toast('强制穷举适合小规模验证。组合多时建议选 3 秒或 60 秒，可随时停止。')
+}
+const resetFirst=()=>resetPrefs.manual||resetPrefs.pins?'请先在高级选项中关闭「保留手动开格」和「保留固定位置」，再重置棋盘修改格数':'本局已开格，请先点击「重置」再修改可解锁格数';
 function expansionHint(){
  const opened=s.open.filter(Boolean).length,spent=spentCells();
  const input=$('expand');
  input.max=36-opened;input.readOnly=spent>0;
- input.title=spent?resetFirst:'请在开格前一次填入可解锁的总格数';
- $('expandNote').textContent=spent?'已用 '+spent+' / '+(spent+s.expand)+' 格 · 修改格数请先重置':
+ $('unlockSetup').title=$('expandNote').textContent=spent?'已用 '+spent+' / '+(spent+s.expand)+' 格 · 修改格数请先重置':
   s.expand?'已开 '+opened+' 格，规划后共 '+(opened+s.expand)+' 格，最多放 '+Math.max(0,opened+s.expand-4*s.n)+' 张卡':'开格前一次填入总格数，初始格不计入';
 }
-$('expand').onclick=()=>{if(spentCells())toast(resetFirst)};
+$('expand').onclick=()=>{if(spentCells())toast(resetFirst())};
 $('expand').oninput=e=>{
- if(spentCells()){e.target.value=s.expand;toast(resetFirst);return}
+ if(spentCells()){e.target.value=s.expand;toast(resetFirst());return}
  stop();
  const had=s.expand>0;
  s.expand=clamp(e.target.value,36-s.open.filter(Boolean).length);
@@ -306,7 +336,16 @@ const dragUnlockKey='virtualring.dragUnlock';
 let dragUnlock=false;
 try{dragUnlock=localStorage.getItem(dragUnlockKey)==='1'}catch{}
 function advancedOptions(){
- modal('<h3>高级选项</h3><label class="budgetSwitch"><input type="checkbox" '+(dragUnlock?'checked':'')+' onchange="setDragUnlock(this.checked)">拖动心得卡开格</label>'+
+ modal(`<h3>高级选项</h3>
+  <p class="advancedWarning"><strong>⚠ 使用提醒</strong>　同时开启多个高级选项时，某些组合可能出现意外问题。若遇到异常，请尝试逐项关闭后重试。</p>
+  <h4>重置时保留</h4>
+  <label class="budgetSwitch"><input type="checkbox" ${resetPrefs.manual?'checked':''} onchange="setResetPref('manual',this.checked)">保留手动开格</label>
+  <p>保留自己点开或拖卡打开的格子，退回其余可回收的开格额度。</p>
+  <label class="budgetSwitch"><input type="checkbox" ${resetPrefs.pins?'checked':''} onchange="setResetPref('pins',this.checked)">保留固定位置</label>
+  <p>保留已加锁的角色和心得卡，以及放置和连通所需的格子。</p>
+  <label class="budgetSwitch"><input type="checkbox" ${resetPrefs.required?'checked':''} onchange="setResetPref('required',this.checked)">保留必开格子</label>
+  <p>重置后保留选中的目标格。下次自动排布时仍须开到这些格子，所需格数计入开格额度。</p>
+  <h4>拖动操作</h4>`+'<label class="budgetSwitch"><input type="checkbox" '+(dragUnlock?'checked':'')+' onchange="setDragUnlock(this.checked)">拖动心得卡开格</label>'+
   '<p><b>有剩余格数</b>　把备选栏或棋盘上的卡拖到粉框格，消耗 1 格并放卡，原格保持解锁。</p>'+
   '<p><b>剩余为 0</b>　只能移动棋盘上的卡。先收回原格，再开相邻的新格，不增加已开格数。初始格、固定格和收回后导致其他格断开的格子不能收回。</p>'+
   '<p>新格须与保留的已开格上下左右相邻。开格和放卡可一起撤销，角色不能拖动开格。</p>')
@@ -360,7 +399,7 @@ function draw(keepInput=false){
  $('mustChoose').title=marking?'完成多选，返回备选栏':missing.length?'未激活：'+missing.map(id=>cards[id].name).join('、'):'选择必须激活的心得卡特性';
  $('undo').disabled=!historyStack.length;
  if(document.activeElement!==$('teamSense'))showTeamSense();
- $('attr').innerHTML='<span>芯盒逻辑 <b>'+stats.logic+'</b></span><span>队伍感知'+(s.teamSense==null?(s.board>=14000?'（自动）':'（按上阵估算）'):'')+' <b>'+stats.sense+'</b></span>';
+ $('attr').innerHTML='<span>芯盒逻辑 <b>'+stats.logic+'</b></span><span>队伍感知'+(s.teamSense==null?'（自动）':'')+' <b>'+stats.sense+'</b></span>';
  $('bname').textContent=b.name;$('unlocks').textContent=(s.board>=14000?'PVP':'PVE')+'　·　已解锁 '+open+' / 36';
  $('total').innerHTML='<span>总星数</span>★ '+(valid(s)?stats.total:'—');
  $('used').textContent='心得卡 '+stats.rows.length+' / '+Math.max(0,open-4*s.n);
@@ -390,7 +429,7 @@ function draw(keepInput=false){
   let reach='';
   if(shut&&s.expand>0&&canUnlock(s.open,i)){
    reach=' unlockable';inner='可解锁';title=xy(i)+' 点击解锁'+(sp?' · 特性格':'')
-  }else if(shut)title=xy(i)+(sp?' 特性格':'')+(s.expand>0?' 需要先解锁上下左右任一格':' 当前可解锁格数为 0');
+  }else if(shut)title=xy(i)+(sp?' 特性格':'')+(s.expand>0?' 需要先解锁上下左右任一格':' 可解锁格数为 0');
   if(s.pins.includes(i)||(isRole&&pinnedRole(s,role)===i)){inner+='<span class="pinned">'+lockSvg+'</span>';title='已固定 · '+title}
   if(!isRole&&!c)inner=(sp?specialMark:'')+
     (shut?'<svg class="guides" viewBox="0 0 100 100" aria-hidden="true"><path d="M17 17 35 35M65 35 83 17M17 83 35 65M65 65 83 83" stroke="currentColor" stroke-width="1.7" stroke-dasharray="2 2"/></svg>':'')+
@@ -401,7 +440,7 @@ function draw(keepInput=false){
  if(!keepInput)$('expand').value=spentCells()?s.expand:s.expand||'';
  expansionHint();
  $('nextLegend').hidden=!(s.expand>0);
- const unlockHint=s.expand>0?(dragUnlock?'点击粉框或拖卡开格':'点击粉框开格'):!spentCells()?'填写当前可解锁格数后可开格':dragUnlock?'只可等量换格，不能新增':'格数已用完，修改请先重置';
+ const unlockHint=s.expand>0?(dragUnlock?'点击粉框或拖卡开格':'点击粉框开格'):!spentCells()?'填写可解锁格数后可开格':dragUnlock?'只可等量换格，不能新增':'格数已用完，修改请先重置';
  $('hint').textContent=action==='pin'?'点击角色或心得卡固定位置，再点一次解除':!valid(s)?'角色需要 2×2 空间 · '+unlockHint:pending?'待上阵：'+copyLabel(pending)+'，点击空格或替换在场卡片。':selected>=0?'点击目标格移动或交换，再点原格取消。也可按住直接拖动。':(open<36?unlockHint+' · ':'')+'拖动角色或心得卡换位 · 点错可撤销';
  $('summary').innerHTML=Object.entries({'基础星':stats.base,'卡片联动':stats.cardSum,'芯盒与人数':stats.extra+3*s.pos.length,'封顶扣除':stats.overflow,'特性种类':stats.traits,'同接加成':stats.audience}).map(([k,v])=>'<div>'+k+'<b>'+v+'</b></div>').join('');
  $('fitInfo').innerHTML=valid(s)&&stats.fit.length?fitSummary(stats.fit):'';
@@ -480,7 +519,7 @@ function proposeUnlock(to,from=-1){
  const open=s.open.slice(),spend=s.expand>0;
  if(open[to])return {error:'该格已解锁'};
  if(!spend){
-  if(from<0||!s.grid[from])return {error:spentCells()?resetFirst:'当前可解锁格数为 0，请先填写格数'};
+  if(from<0||!s.grid[from])return {error:spentCells()?resetFirst():'可解锁格数为 0，请先填写格数'};
   if(boards[s.board].open[from])return {error:'初始格不能收回'};
   if(s.requiredCells.includes(from))return {error:'必开格不能收回，请先在「必开格子」中取消选择'};
   if(s.pins.includes(from))return {error:'固定格不能收回'};
@@ -1104,6 +1143,17 @@ function applyLayout(entry){
  if(!next)return toast('当前配置已变化，无法应用这个方案');
  before();s=next;action='move';render();$('progress').textContent='已应用历史方案 · 可撤销'
 }
+function showGuide(){
+ modal(`<section class="usageGuide"><h3>公告与使用指南</h3>
+ <h4>搜索建议 · 先试 3 秒，想深入再选 60 秒</h4>
+ <p>建议先用「快速 · 3 秒」。想多试几种摆法，可以保存满意的方案，再重置并多跑几次。也可以直接选「深入 · 60 秒」，尝试更大范围的局部重排。多次搜索可能得到相同结果。</p>
+ <p>目前不优先推荐 15 秒和强制穷举。15 秒有时比快排多等一会儿，星数却没变。强制穷举适合验证小规模排布，组合多时可能耗时很久。想提前结束可点「停止搜索」，保留已找到的最佳方案。</p>
+ <p>重置默认清除手动开格、固定位置和必开格子，可在「高级选项」中分别选择保留。遇到满意的排布，记得先在「历史方案」里保存。</p>
+ <h4>截图导入 · 默认追加</h4><p>分批截图时选「追加库存」，每张都会加入。截图有重叠时可删除重复行，或选「补齐库存」。例如已有 2 张，截图有 3 张，追加后共 5 张，补齐后共 3 张。已拥有和未购买分开计数。</p>
+ <h4>队伍与上场人员</h4><p>队伍最多 4 人（含替补）。点角色加入队伍，再点移除。上场名额满后，新队员自动成为替补。换人时先取消原队员的勾选，再勾选替补。</p>
+ <h4>队伍感知</h4><p>PVE 和 PVP 都会合计上场与替补的感知。手填总和会覆盖自动值，清空即可恢复。芯盒逻辑只计算上场角色。</p>
+ <h4>如何锁定角色或心得卡</h4><p>先选「固定位置」，再点棋盘上的角色或卡，看到锁定标记才生效。再次点击可解锁。「必开格子」只保证格子打开，不固定格子上的内容。</p></section>`)
+}
 function confirmNewRound(){
  modal(`<h3>开始新一局？</h3>
  <p>将清空上阵角色和手填属性、队伍感知、已选心得卡、开格记录、固定位置和撤销记录。</p>
@@ -1112,6 +1162,7 @@ function confirmNewRound(){
  <div class="snapActions"><button autofocus onclick="$('dialog').close()">取消</button><button id="startRound" onclick="startNewRound()">确认开始新一局</button></div>`)
 }
 function startNewRound(){
+ senseConfirmed=false;
  stop();cancelGesture();hideTip();
  historyStack=[];selected=-1;pending=0;action='move';cardFilter=0;
  s=startBoard({grid:cells.map(()=>0),deep:s.deep,objective:s.objective,pick:{},roles:[],members:{},n:0},s.board);
@@ -1183,6 +1234,45 @@ function confirmRequired(){
  w.onerror=()=>{if(w===requiredCheck){refreshRequired();$('requiredInfo').textContent='检查失败，请重试或取消。'}};
  w.postMessage({...s,requiredCells,checkOnly:true})
 }
+let senseConfirmed=false,skipSense=false;
+const skipSenseKey='virtualring.skipSenseConfirm';
+try{skipSense=localStorage.getItem(skipSenseKey)==='1'}catch{}
+function confirmTeamSense(){
+ const total=teamPerception(s),manual=s.teamSense!=null;
+ const active=s.roles.reduce((sum,r)=>sum+r[2],0);
+ const bench=(s.bench||[]).reduce((sum,name)=>sum+(s.members[name]?.actual?.[1]??0),0);
+ const missing=teamNames().filter(name=>s.members[name]?.actual?.[1]==null);
+ modal(`<section class="senseConfirm" aria-labelledby="senseTitle">
+  <h3 id="senseTitle">确认队伍感知</h3>
+  <p class="senseIntro">队伍感知会影响部分芯盒和心得卡的加星效果。</p>
+  <div class="senseStats">
+   <div class="senseMain"><span>本次使用 <small>${manual?'手动填写':'自动合计'}</small></span><strong>${total}</strong></div>
+   <div class="senseParts">
+    <div><span>上场感知</span><b>${active}</b></div>
+    <div><span>替补感知</span><b>${bench}</b></div>
+    ${manual?'<div><span>自动合计</span><b>'+(active+bench)+'</b></div>':''}
+   </div>
+  </div>
+  ${!manual&&missing.length?'<p class="advancedWarning">'+missing.map(esc).join('、')+' 未填感知，按 0 计算。</p>':
+   '<p class="senseTip">'+(manual?'已采用手填总和，不会重复叠加个人感知。':'请确认所有替补队员的感知都已计入。')+'</p>'}
+  <div class="senseActions">
+   <label><input id="skipSense" type="checkbox">以后不再提示</label>
+   <button id="editSense">返回修改</button>
+   <button id="acceptSense" class="primary" autofocus>确认并排布</button>
+  </div>
+ </section>`);
+ $('editSense').onclick=()=>{
+  $('dialog').close();$('teamSense').focus();$('teamSense').select()
+ };
+ $('acceptSense').onclick=()=>{
+  senseConfirmed=true;
+  if($('skipSense').checked){
+   skipSense=true;
+   try{localStorage.setItem(skipSenseKey,'1')}catch{}
+  }
+  $('dialog').close();run()
+ }
+}
 function run(){
  if(requiredDraft)return;
  if(worker){if(worker.hasLayout)saveLayout();stop();return}
@@ -1191,8 +1281,9 @@ function run(){
  if(!Object.keys(s.pick).length&&!extra)return toast('请先在心得卡库里选择卡片');
  const need=4*s.n+Math.max(s.pins.length,!extra&&Object.keys(s.pick).length?1:0);
  if(opened+extra<need)return toast('至少需要 '+need+' 格，请再增加 '+(need-opened-extra)+' 个可解锁格');
- if(!extra&&!valid(s))return toast(spentCells()?resetFirst:'没有足够的 2×2 区域，请填写当前可解锁格数');
+ if(!extra&&!valid(s))return toast(spentCells()?resetFirst():'没有足够的 2×2 区域，请填写可解锁格数');
 
+ if(!senseConfirmed&&!skipSense)return confirmTeamSense();
  marking=false;pending=0;showPicks();
  const initial=stats.total;before();action='move';draw();
  const w=worker=solverWorker();
@@ -1233,12 +1324,13 @@ function run(){
    :d.done?(d.exact?'已遍历 · 推荐布局':'限时搜索 · 推荐布局'):(d.exact?'穷举中':'搜索中');
   const goal=stars?'总星数优先':'角色收益优先';
   const elapsed=d.elapsed.toFixed(1)+' 秒';
-  const phase=d.warming?'穷举前快速选优':d.exact?'穷举中 · 已检查 '+d.branches.toLocaleString()+' 个分支':
-   d.restarts?'已换起点 '+d.restarts+' 次':'搜索中';
+  const phase=d.warming?'穷举前快速选优':d.exact?'穷举中 · '+d.branches.toLocaleString()+' 个分支':
+   d.repairs?'局部重排 '+d.repairs.toLocaleString()+' 次':d.restarts?'已换起点 '+d.restarts+' 次':'搜索中';
   const progress=d.exact||d.warming?elapsed:d.elapsed.toFixed(1)+' / '+s.deep+' 秒';
   $('progress').textContent=d.done
    ?goal+' · '+status+' · 已评分 '+d.n.toLocaleString()+' 次 · '+elapsed+' · 星数 '+(stats.total>=initial?'+':'')+(stats.total-initial)+(stars?'':' · 下方查看角色收益')
-   :phase+' · '+progress+' · 已评分 '+d.n.toLocaleString()+' 次'+(d.stalled>=2?' · 最佳已保持 '+Math.floor(d.stalled)+' 秒':'')
+   :phase+' · '+progress+(stars?' · 最佳 '+stats.total+' 星 · 上限 '+d.upper+' 星':' · 已评分 '+d.n.toLocaleString()+' 次')+
+    (d.stalled>=2?' · '+Math.floor(d.stalled)+' 秒未提升':'')
  };
  w.onerror=e=>{stop();draw();toast('计算异常，请检查浏览器是否允许本地 Worker')};
  w.postMessage(s)
@@ -1261,6 +1353,6 @@ modal(`<section class="start-notice">
   <label class="startBudget"><span>启用商店规划</span><input type="checkbox" role="switch" id="startBudget" ${s.shop?.budgeted?'checked':''} onchange="toggleBudget(this.checked)" aria-describedby="budgetHelp"></label>
   <p id="budgetHelp">关闭时，所有卡牌免费参与排布。开启后，未购买的卡牌按单价计费，请在右侧库存核对总预算和购买清单。</p>
  </section>
- <div class="startFooter">设置自动保存，可随时修改。排布不模拟完整战斗，结果仅供参考。</div>
+ <div class="startFooter">第一次使用？可在页面顶部查看「公告与指南」。找不到想要的功能时，试试「高级选项」。<br>设置自动保存，可随时修改。排布不模拟完整战斗，结果仅供参考。</div>
  <button class="primary" autofocus onclick="$('dialog').close()">开始使用</button>
 </section>`);
