@@ -256,6 +256,8 @@ console.log('Style swaps, 20 vs 25 stars, distinct recipients and all 25 profile
 
 const starCase={...fitCase,objective:'stars'};
 const high=chooseLayout(starCase).stats;
+const certified=chooseLayout(starCase).end;
+assert(certified.exact&&certified.upper===high.total);
 assert.equal(high.total,25);
 assert.equal(high.fit[0].links,1);
 assert.equal(high.value,high.total*10000+high.traits*100+high.touch+0.1);
@@ -303,6 +305,20 @@ rerun.planned=rerun.steps.slice(1);
 assert.equal(makeScorer(rerun)(rerun.grid,rerun.pos,true).total,201);
 assert.equal(planningBase(rerun).expand,10);
 assert.deepEqual(planningBase(rerun).steps,[1]);
+// A genuine cold start: do not hand the optimizer the known 201-star solution.
+if(process.env.STAR_BENCH){
+ const cold={...rerun,...planningBase(rerun),grid:cells.map(()=>0),pos:[],planned:[],deep:'3'};
+ const histogram={};
+ for(let i=0;i<Number(process.env.STAR_BENCH);i++){
+  let d;solve(structuredClone(cold),v=>d=v);
+  assert(d.done&&d.upper<=214&&valid({...cold,open:d.open},d.pos));
+  assert(d.open[1]&&d.open.filter(Boolean).length===21&&unlockRoute(14002,d.open,[1]).legal);
+  const total=makeScorer(cold)(d.g,d.pos,true).total;
+  assert(total<=d.upper&&total===Math.floor(d.best/10000));
+  histogram[total]=(histogram[total]||0)+1
+ }
+ console.log('Cold starts by star total',histogram)
+}
 for(const mode of ['stars','fit']){
  rerun.objective=mode;
  rerun.pins=[4];rerun.rolePins={'星瞳':27};
@@ -520,4 +536,63 @@ console.log('Remote traits and inline PvP lineup 3 → 2 → 1 → 2 → 3 passe
   assert.deepEqual(end.g.filter(Boolean),[193202])
  }
  console.log('Exact and timed searches enforce purchase budgets and mandatory traits')
+}
+{
+ const bound=Function(src+';return capBound')();
+ const costs=[0,1000,360,120,60,0],caps=[0,30,25,20,15,20];
+ for(const pt of [0,60,120,360,420,480,1000,1540])for(let k=0;k<=5;k++){
+  const pool=[1,2,3,4,5];
+  let best=0;
+  for(let mask=0;mask<32;mask++){
+   const chosen=pool.filter((id,i)=>mask&(1<<i));
+   if(chosen.length<=k&&chosen.reduce((a,id)=>a+costs[id],0)<=pt)
+    best=Math.max(best,chosen.reduce((a,id)=>a+caps[id],0))
+  }
+  assert.equal(bound(pool,k,costs,pt,id=>caps[id]),best)
+ }
+ console.log('Budget upper bounds match all subsets')
+}
+{
+ const spatial=Function(src+';return spatialBound')();
+ const bound=(st,sets,size,costs={},pt=0,limit=999)=>{
+  const prices=Object.fromEntries(Object.keys(st.pick).map(id=>[id,costs[id]||0]));
+  return spatial(st,sets,size,st.pins||[],prices,pt,limit,Infinity)
+ };
+ const cold={...rerun,...planningBase(rerun),pins:[],rolePins:{},objective:'stars'};
+ const positions=roleSets({...cold,open:cells.map(()=>true)}).filter(pos=>pos.flatMap(sq).filter(i=>!cold.open[i]).length<=10);
+ const high=bound(cold,positions,21,{},0,214);
+ assert(high>=201&&high<=210);
+ // Corner role has four edge neighbors. Eight copies cannot all receive +2.
+ const corner=sample(14002,[0],{});
+ for(let i=0;i<8;i++)corner.pick[91101+100000*i]=1;
+ corner.objective='stars';
+ let proof;
+ solve(corner,d=>proof=d);
+ assert(proof.done&&!proof.exact&&proof.upper===19&&Math.floor(proof.best/10000)===19);
+ const kinds=Object.keys(cards).map(Number);
+ let checked=0;
+ for(const board of Object.keys(boards).map(Number))for(const [i,id] of kinds.entries()){
+  const pos=[0,3,19].slice(0,1+i%3),spots=[2,8,14,35];
+  const st=sample(board,pos,{2:id,8:id+100000,14:kinds[(i+11)%kinds.length],35:kinds[(i+23)%kinds.length]},
+    1+i%5,300+i*7,200+i*11,400+i*5);
+  st.open=cells.map(j=>pos.flatMap(sq).includes(j)||spots.includes(j));
+  st.objective='stars';st.pins=i%2?[2]:[];
+  const price={[id+100000]:360,[st.grid[35]]:120},pt=i%4===0?360:480;
+  const upper=bound(st,[pos],pos.length*4+4,price,pt);
+  const score=makeScorer(st),g=cells.map(()=>0);
+  function check(j,spent){
+   if(j===spots.length){
+    const actual=Math.floor(score(g,pos)/10000);
+    assert(actual<=upper,board+' / '+id+' actual '+actual+' bound '+upper);checked++;return
+   }
+   const cell=spots[j];
+   for(const uid of st.pins.includes(cell)?[id]:[0,...Object.keys(st.pick).map(Number)]){
+    const cost=spent+(price[uid]||0);
+    if(cost>pt||uid&&g.includes(uid))continue;
+    g[cell]=uid;check(j+1,cost);g[cell]=0
+   }
+  }
+  check(0,0)
+ }
+ console.log('Spatial upper bound',high,'checked against',checked,'small layouts')
 }

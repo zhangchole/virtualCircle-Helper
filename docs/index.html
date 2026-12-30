@@ -92,9 +92,11 @@ input[type=number]{appearance:textfield}input::-webkit-inner-spin-button{appeara
 .legend .key-next::before{border:1px solid #f6a8e7;background:#514957;box-shadow:0 0 4px #ff89df77}
 @container (max-width:365px){.cell-id{display:none}}
 .tile .flag{position:absolute;top:0;right:0;background:#fff3bc;color:#8d651b;line-height:1;padding:.4cqw;border-bottom-left-radius:5px;font-size:2.6cqw}
-.tile.filled{color:var(--txt);background:linear-gradient(145deg,#fff 5%,var(--wash) 95%);border:1px solid var(--tone)}
+/* Keep a solid surface on both sides of hover. Never fade through the board. */
+.tile.filled,.tile.filled:hover:not(:disabled){color:var(--txt);background:#fff;transition:none}
+.tile.filled{border:1px solid var(--tone)}
 .tile.filled.special{box-shadow:inset 0 0 0 2px #ffdc78;border-color:#ffe5a1}
-.tile.filled:hover:not(:disabled){background:white;color:var(--txt)}
+.tile.filled:hover:not(:disabled):not(.sel):not(:has(.pinned)){outline:2px solid var(--tone);outline-offset:1px}
 .tile .symbol{width:5.5cqw;height:5.5cqw;margin-top:2%;margin-bottom:.3cqw}
 .tile .title{font-size:2.58cqw;line-height:1.3;white-space:nowrap;letter-spacing:-.08cqw;font-weight:700}
 .tile .score{font:750 2.8cqw/1.24 'Segoe UI',sans-serif;background:var(--tone);color:#181923;width:100%;margin-top:auto}
@@ -711,7 +713,7 @@ dialog:has(.start-notice){width:min(560px,94vw);max-height:94dvh;padding:24px;li
 <button class="scanAction" onclick="openScan()"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9V5a2 2 0 0 1 2-2h4m6 0h4a2 2 0 0 1 2 2v4M3 15v4a2 2 0 0 0 2 2h4m6 0h4a2 2 0 0 0 2-2v-4M4 12h16"/></svg>识别截图</button>
 </div>
 <div class="stockSettings">
-<label class="budgetSwitch" title="关闭时所有卡免费参与，开启时仅未购买的卡计费。商店只识别完整卡图。"><input type="checkbox" role="switch" id="budgetToggle" onchange="toggleBudget(this.checked)"><span>考虑预算/<wbr>加入商店卡牌</span></label>
+<label class="budgetSwitch" title="关闭时所有卡免费参与，开启时仅未购买的卡计费。商店只识别完整卡图。"><input type="checkbox" role="switch" id="budgetToggle" onchange="toggleBudget(this.checked)"><span>商店规划</span></label>
 <button id="mustChoose" onclick="chooseTraits()">必激活特性</button>
 </div>
 <div id="requiredNames"></div>
@@ -1129,6 +1131,69 @@ function meetsTraits(state,grid){
 function teamLogic(s){
  return s.roles.slice(0,s.n).reduce((sum,row)=>sum+row[1],0)
 }
+// The optimistic caller supplies maximum neighbor counts. For absence and
+// exact-count conditions allow the bonus even when that maximum is larger.
+function applyStarRule(id,t,r,l,p,w,logic,sense,count,give,optimistic){
+   const same=()=>count(3,t),row=()=>count(1,t),floor=Math.floor;
+   switch(baseId(id)){
+    case 91101:case 91202:case 91303:case 91401:if(r)give(2);break;
+    case 91102:case 91203:case 91301:case 91402:give(1,3,t);break;
+    case 91103:case 91201:case 91302:case 91403:if(row())give(3);break;
+    case 91304:give((r+row())*2+Math.min(30,floor(logic/450)));break;
+    case 92101:case 92103:if(same())give(1,3,1);if(l>=(baseId(id)===92101?100:300))give(baseId(id)===92101?2:4);break;
+    case 92102:if(row())give(4);if(l>=200)give(2);break;
+    case 92104:if(r)give(3);if(l>=300)give(3);break;
+    case 92201:if(optimistic||!count(2))give(4);if(p>=200)give(2);break;
+    case 92202:if(r)give(3);if(p>=120)give(2);break;
+    case 92203:if(r)give(2);if(optimistic||!count())give(4);break;
+    case 92204:if(r)give(3);if(p>=300)give(3);break;
+    case 92301:if(count(2,t))give(4);if(w>=100)give(2);break;
+    case 92302:if(r)give(2);if(r>=2)give(3);break;
+    case 92303:if(r)give(3);if(w>=300)give(3);break;
+    case 92304:give(same()*2);break;
+    case 92401:if(same())give(4);if(w>=300)give(2);break;
+    case 92402:if(row())give(5);break;
+    case 92403:if(same())give(1,3,t);if(w>=100)give(2);break;
+    case 92404:if(optimistic||!count(3,1))give(3);if(w>=300)give(3);break;
+    case 93101:give(2+(l>=400?3:0),3,t);break;
+    case 93102:give(2,1);if(w>=480)give(3,1,t);break;
+    case 93103:give(3+Math.min(30,floor(logic/650)),2,t);break;
+    case 93104:give((!optimistic&&same()?0:4)+floor(w/350));break;
+    case 93105:give((r?4:0)+floor(l/300));break;
+    case 93201:if(optimistic||count(1)===1)give(3,1);if(l>=200)give(2,1,t);break;
+    case 93202:if(r)give(2,1);give(Math.min(30,floor(sense/800))*2,1,t);break;
+    case 93203:if(count(5,t))give(2,5);give(2+Math.min(30,floor(sense/700)));break;
+    case 93204:if(optimistic||count()===1)give(3,3);give(Math.min(30,floor(logic/650)));break;
+    case 93205:give((r>=2?8:r?3:0)+floor(p/400));break;
+    case 93206:give((same()?6:3)+floor(p/250));break;
+    case 93301:if(optimistic||count(2)===count(2,t))give(4,2,t);give(Math.min(30,floor(logic/600)));break;
+    case 93302:if(r)give(2,5);if(w>=480)give(1,3);break;
+    case 93303:give(3,1,t);if(row())give(1,4,t);break;
+    case 93304:if(count(5,t))give(3,5);if(r)give(2);break;
+    case 93305:give(3+floor(l/400)*2);give(2,1,t,false);break;
+    case 93401:give(2+count()*2);give(floor(l/350),3,t);break;
+    case 93402:give(2,2);give(Math.min(30,floor(sense/800)),1,t);break;
+    case 93403:give(2,5);give(floor(p/500),5,t);break;
+    case 93404:if(optimistic||count(2)===1)give(3,2);give(Math.min(30,floor(sense/400)));break;
+    case 93405:if(r)give(1,4,t);give(+(sense>=600)+ +(sense>=1500),4);break;
+    case 94101:if(r)give(9);give(floor(w/300),1);break;
+    case 94102:give(5+floor(l/300),5,t);break;
+    case 94201:give(4+floor(p/150),5);break;
+    case 94202:give(optimistic||count()===0?12:count()===1?10:0);give(floor(l/150)*2);give(floor(l/150),5,0,false);break;
+    case 94301:if(count(5,4))give(5,5,34);give(floor(w/200)*2);give(floor(w/200),5,34,false);break;
+    case 94302:if(row()>=2)give(6,1);give(floor(l/200)*2,1);break;
+    case 94401:give((r?5:0)+floor(l/300),1);break;
+    case 94402:give(5+floor(p/150)*2,2);break;
+   }
+}
+function boardStarBonus(type,n,t,r,logic,senseStars,special,corner,will){
+   let bonus=0;
+   if(type==='三角进攻')bonus=([2,3].includes(t)?Math.min(5,Math.floor(logic/240)):0)+(n>=3&&r>=2?10:0);
+   else if(type==='区域骑士')bonus=([1,4].includes(t)?senseStars:0)+(n===2&&special?4:0);
+   else if(type==='合锋破阵')bonus=([3,4].includes(t)?senseStars:0)+(n===3&&corner?5:0);
+   else bonus=Math.floor(will/200);
+   return bonus
+}
 function makeScorer(s){
  const board=boards[s.board], type=board.name,team=s.roles.slice(0,s.n);
  const logic=teamLogic(s),sense=teamPerception(s);
@@ -1168,65 +1233,11 @@ function makeScorer(s){
       star[j]+=v;if(detail)trace[j].push([i,v])
     }
    }
-   const same=()=>count(3,t),row=()=>count(1,t),floor=Math.floor;
-   switch(baseId(id)){
-    case 91101:case 91202:case 91303:case 91401:if(r)give(2);break;
-    case 91102:case 91203:case 91301:case 91402:give(1,3,t);break;
-    case 91103:case 91201:case 91302:case 91403:if(row())give(3);break;
-    case 91304:give((r+row())*2+Math.min(30,floor(logic/450)));break;
-    case 92101:case 92103:if(same())give(1,3,1);if(l>=(baseId(id)===92101?100:300))give(baseId(id)===92101?2:4);break;
-    case 92102:if(row())give(4);if(l>=200)give(2);break;
-    case 92104:if(r)give(3);if(l>=300)give(3);break;
-    case 92201:if(!count(2))give(4);if(p>=200)give(2);break;
-    case 92202:if(r)give(3);if(p>=120)give(2);break;
-    case 92203:if(r)give(2);if(!count())give(4);break;
-    case 92204:if(r)give(3);if(p>=300)give(3);break;
-    case 92301:if(count(2,t))give(4);if(w>=100)give(2);break;
-    case 92302:if(r)give(2);if(r>=2)give(3);break;
-    case 92303:if(r)give(3);if(w>=300)give(3);break;
-    case 92304:give(same()*2);break;
-    case 92401:if(same())give(4);if(w>=300)give(2);break;
-    case 92402:if(row())give(5);break;
-    case 92403:if(same())give(1,3,t);if(w>=100)give(2);break;
-    case 92404:if(!count(3,1))give(3);if(w>=300)give(3);break;
-    case 93101:give(2+(l>=400?3:0),3,t);break;
-    case 93102:give(2,1);if(w>=480)give(3,1,t);break;
-    case 93103:give(3+Math.min(30,floor(logic/650)),2,t);break;
-    case 93104:give((same()?0:4)+floor(w/350));break;
-    case 93105:give((r?4:0)+floor(l/300));break;
-    case 93201:if(count(1)===1)give(3,1);if(l>=200)give(2,1,t);break;
-    case 93202:if(r)give(2,1);give(Math.min(30,floor(sense/800))*2,1,t);break;
-    case 93203:if(count(5,t))give(2,5);give(2+Math.min(30,floor(sense/700)));break;
-    case 93204:if(count()===1)give(3,3);give(Math.min(30,floor(logic/650)));break;
-    case 93205:give((r>=2?8:r?3:0)+floor(p/400));break;
-    case 93206:give((same()?6:3)+floor(p/250));break;
-    case 93301:if(count(2)===count(2,t))give(4,2,t);give(Math.min(30,floor(logic/600)));break;
-    case 93302:if(r)give(2,5);if(w>=480)give(1,3);break;
-    case 93303:give(3,1,t);if(row())give(1,4,t);break;
-    case 93304:if(count(5,t))give(3,5);if(r)give(2);break;
-    case 93305:give(3+floor(l/400)*2);give(2,1,t,false);break;
-    case 93401:give(2+count()*2);give(floor(l/350),3,t);break;
-    case 93402:give(2,2);give(Math.min(30,floor(sense/800)),1,t);break;
-    case 93403:give(2,5);give(floor(p/500),5,t);break;
-    case 93404:if(count(2)===1)give(3,2);give(Math.min(30,floor(sense/400)));break;
-    case 93405:if(r)give(1,4,t);give(+(sense>=600)+ +(sense>=1500),4);break;
-    case 94101:if(r)give(9);give(floor(w/300),1);break;
-    case 94102:give(5+floor(l/300),5,t);break;
-    case 94201:give(4+floor(p/150),5);break;
-    case 94202:give(count()===0?12:count()===1?10:0);give(floor(l/150)*2);give(floor(l/150),5,0,false);break;
-    case 94301:if(count(5,4))give(5,5,34);give(floor(w/200)*2);give(floor(w/200),5,34,false);break;
-    case 94302:if(row()>=2)give(6,1);give(floor(l/200)*2,1);break;
-    case 94401:give((r?5:0)+floor(l/300),1);break;
-    case 94402:give(5+floor(p/150)*2,2);break;
-   }
+   applyStarRule(id,t,r,l,p,w,logic,sense,count,give,false);
   }
   const rows=[];
   for(const i of list){
-   const id=g[i],t=tag[id],r=links[i],special=board.special[i];let bonus=0;
-   if(type==='三角进攻')bonus=([2,3].includes(t)?Math.min(5,Math.floor(logic/240)):0)+(pos.length>=3&&r>=2?10:0);
-   else if(type==='区域骑士')bonus=([1,4].includes(t)?senseStars:0)+(pos.length===2&&special?4:0);
-   else if(type==='合锋破阵')bonus=([3,4].includes(t)?senseStars:0)+(pos.length===3&&corner[i]?5:0);
-   else bonus=Math.floor(W[i]/200);
+   const id=g[i],t=tag[id],r=links[i],special=board.special[i];const bonus=boardStarBonus(type,pos.length,t,r,logic,senseStars,special,corner[i],W[i]);
    const raw=star[i]+bonus,score=Math.min(caps[id],raw);
    total+=score;extra+=bonus;cardSum+=star[i]-s.pick[id];overflow+=raw-score;
    const kind=baseId(id),card=cards[kind];
@@ -1268,7 +1279,7 @@ function matchesInventory(s,grid){
 }
 </script><script type="text/plain" id="worker">// Enumerate final unlocked regions, not permutations of the same unlock route.
 // Player squares are mandatory. An isolated mandatory square needs a bridge.
-function* regions(start,pos,size,random=false,pins=[]){
+function* regions(start,pos,size,random=false,pins=[],rng=Math.random){
  const required=start.slice();
  for(const i of pins)required[i]=true;
  for(const p of pos)for(const j of sq(p))required[j]=true;
@@ -1299,7 +1310,7 @@ function* regions(start,pos,size,random=false,pins=[]){
   }
   // Visit each frontier cell once, excluding earlier alternatives in siblings.
   if(random)for(let i=front.length-1;i>0;i--){
-   const j=Math.floor(Math.random()*(i+1));[front[i],front[j]]=[front[j],front[i]]
+   const j=Math.floor(rng()*(i+1));[front[i],front[j]]=[front[j],front[i]]
   }
   for(const i of front){
    if(available<left)break;
@@ -1311,6 +1322,180 @@ function* regions(start,pos,size,random=false,pins=[]){
  }
  const count=required.filter(Boolean).length;
  yield* visit(size-count,36-count)
+}
+// Greedily grow several compact legal regions, one per distinct role footprint.
+// This is only an ordering heuristic. Never use its score to rule out layouts.
+function starStarts(s,sets,size,pins,edges,triangle,deadline){
+ const found=[],seen=new Set(),special=boards[s.board].special;
+ for(const pos of sets){
+  if(performance.now()>deadline)break;
+  const key=pos.slice().sort((a,b)=>a-b).join();
+  if(seen.has(key))continue;
+  seen.add(key);
+  const open=s.open.slice(),role=new Uint8Array(36),links=new Uint8Array(36);
+  for(const p of pos){
+   for(const i of sq(p))role[i]=open[i]=true;
+   for(const i of edges[p])links[i]++
+  }
+  for(const i of pins)open[i]=true;
+  let left=size-open.filter(Boolean).length;
+  if(left<0)continue;
+  function priority(i){
+   let v=(triangle&&links[i]>=2?100:0)+(links[i]?9:0)+links[i]+(special[i]?1:0);
+   for(const j of areas[i][1])if(open[j]&&!role[j])v+=2;
+   for(const j of areas[i][5])if(open[j]&&!role[j])v+=2;
+   return v
+  }
+  while(left>0){
+   let best=-1,at=-1;
+   for(const i of cells)if(canUnlock(open,i)){
+    const v=priority(i);
+    if(v>best){best=v;at=i}
+   }
+   if(at<0)break;
+   open[at]=true;left--
+  }
+  if(left||!unlockRoute(s.board,open).legal)continue;
+  let rank=0;
+  for(const i of cells)if(open[i]&&!role[i])rank+=priority(i);
+  found.push({pos,open,rank})
+ }
+ return found.sort((a,b)=>b.rank-a.rank).slice(0,128)
+}
+// Minimum PT to attain each sum of quality caps, ignoring spatial constraints.
+// Index by multiples of five stars so an arbitrary PT balance cannot inflate memory.
+function capBound(pool,k,costs,pt,cap){
+ if(!k)return 0;
+ if(!pool.some(id=>costs[id]))return pool.map(cap).sort((a,b)=>b-a).slice(0,k).reduce((a,b)=>a+b,0);
+ const dp=Array.from({length:k+1},()=>new Float64Array(6*k+1).fill(Infinity));
+ dp[0][0]=0;
+ let count=0,high=0;
+ for(const id of pool){
+  const v=cap(id)/5;
+  for(let j=Math.min(k,++count);j>0;j--){
+   for(let a=3*(j-1);a<=6*(j-1);a++){
+    const cost=dp[j-1][a]+costs[id];
+    if(cost<=pt&&cost<dp[j][a+v]){
+     dp[j][a+v]=cost;high=Math.max(high,a+v)
+    }
+   }
+  }
+ }
+ return high*5
+}
+// Relax connectivity and role identity, but keep role footprints and the
+// number of cells that can have a positional bonus. Tier 2 includes tier 1.
+function starSeatLimits(s,sets,size,pins,deadline){
+ const board=boards[s.board],seen=new Set(),links=new Uint8Array(36);
+ const edges=cells.map(p=>cells.filter(i=>areas[i][3].some(j=>sq(p).includes(j))));
+ let near=0,premium=0;
+ for(const pos of sets){
+  if(performance.now()>deadline)return null;
+  const key=pos.slice().sort((a,b)=>a-b).join();
+  if(seen.has(key))continue;
+  seen.add(key);links.fill(0);
+  for(const p of pos){
+   const corner=board.name==='合锋破阵'&&[0,4,24,28].includes(p);
+   for(const i of edges[p])links[i]+=corner?2:1
+  }
+  for(const p of pos)for(const i of sq(p))links[i]=255;
+  let room=size,a=0,b=0,c=0,d=0;
+  for(const i of cells){
+   const locked=!s.open[i]&&links[i]!==255&&!pins.includes(i);
+   if(!locked)room--;
+   if(links[i]===255)continue;
+   const high=links[i]>=2||board.name==='区域骑士'&&board.special[i];
+   if(high||links[i]){if(locked)b++;else a++}
+   if(high){if(locked)d++;else c++}
+  }
+  if(room<0)continue;
+  near=Math.max(near,a+Math.min(b,room));
+  premium=Math.max(premium,c+Math.min(d,room))
+ }
+ return {near,premium}
+}
+function spatialBound(s,sets,size,pins,costs,pt,ceiling,deadline){
+ const ids=Object.keys(s.pick).map(Number),slots=Math.min(size-4*s.n,ids.length);
+ if(!slots||ids.length>80)return ceiling;
+ const limits=starSeatLimits(s,sets,size,pins,deadline);
+ if(!limits)return ceiling;
+ const near=Math.min(slots,limits.near),high=Math.min(slots,limits.premium);
+ const logic=teamLogic(s),sense=teamPerception(s),type=boards[s.board].name;
+ const max=k=>Math.max(0,...s.roles.slice(0,s.n).map(row=>row[k]));
+ const l=max(1),p=max(2),w=max(3),tags=ids.map(id=>cards[baseId(id)].tag);
+ const ranges=[0,5,5,4,35,8],counts=tags.map(t=>tags.filter(x=>x===t).length);
+ // A source is allowed to give its best possible bonus to every recipient.
+ // Never count a copy as its own neighbor, or more than slots-1 neighbors.
+ const rows=ids.map((id,i)=>{
+  const t=tags[i],gifts=tags.map(()=>0),self=[];
+  const count=(range=3,tg=0)=>Math.min(slots-1,ranges[range],!tg?ids.length-1:
+    tg===t?counts[i]-1:tags.filter(x=>x===tg).length);
+  for(let tier=0;tier<=2;tier++){
+   const r=tier===2?s.n:tier;
+   let value=s.pick[id]+boardStarBonus(type,s.n,t,r,logic,Math.min(5,Math.floor(sense/300)),tier===2,tier===2,r?w:0);
+   applyStarRule(id,t,r,r?l:0,r?p:0,r?w:0,logic,sense,count,(v,range,tg,own=true)=>{
+    if(own)value+=v;
+    if(tier===2&&range)for(let j=0;j<ids.length;j++)
+     if(i!==j&&(!tg||tg===tags[j]||tg===34&&tags[j]>=3))gifts[j]+=v
+   },true);
+   self.push(value)
+  }
+  return {id,self,gifts,cap:10+5*cards[baseId(id)].rank}
+ });
+ // Assign each copy at most once to a remote, neighboring or premium seat.
+ // Descending count prevents a single card from occupying multiple seats.
+ const stride=high+1,width=(near+1)*stride;
+ function bound(chosen,all){
+  const dp=new Int16Array((slots+1)*width).fill(-1);dp[0]=0;
+  let best=0,n=0;
+  for(const i of chosen){
+   const row=rows[i],incoming=chosen.map(j=>rows[j].gifts[i]).sort((a,b)=>b-a)
+    .slice(0,slots-1).reduce((a,b)=>a+b,0);
+   const v=row.self.map(x=>Math.min(row.cap,x+incoming));
+   n++;
+   for(let m=Math.min(slots,n);m>=(all?n:1);m--){
+    const base=(m-1)*width;
+    for(let a=0;a<=Math.min(m-1,near);a++)for(let b=0;b<=Math.min(a,high);b++){
+     const j=base+a*stride+b,x=dp[j];
+     if(x<0)continue;
+     const next=j+width;
+     dp[next]=Math.max(dp[next],x+v[0]);best=Math.max(best,dp[next]);
+     if(a<near){
+      dp[next+stride]=Math.max(dp[next+stride],x+v[1]);best=Math.max(best,dp[next+stride]);
+      if(b<high){
+       dp[next+stride+1]=Math.max(dp[next+stride+1],x+v[2]);best=Math.max(best,dp[next+stride+1])
+      }
+     }
+    }
+   }
+  }
+  return best+3*s.n
+ }
+ const order=rows.map((_,i)=>i).sort((a,b)=>rows[b].cap-rows[a].cap);
+ const coarse=Math.min(ceiling,bound(order,false));
+ if(ids.length>19||slots>12)return coarse;
+ // Refine by affordable subsets. A partial traversal is NOT an upper bound.
+ const selected=[],fixed=pins.map(i=>s.grid[i]);
+ let best=0,visited=0;
+ function visit(at,spent,caps){
+  if(best===coarse)return true;
+  if(++visited>15000||performance.now()>deadline)return false;
+  let possible=caps;
+  for(let j=at;j<Math.min(order.length,at+slots-selected.length);j++)possible+=rows[order[j]].cap;
+  if(possible<=best)return true;
+  if(caps>best&&fixed.every(id=>selected.some(i=>ids[i]===id))&&
+     (s.must||[]).every(id=>selected.some(i=>baseId(ids[i])===id)))best=Math.max(best,bound(selected,true));
+  if(selected.length===slots)return true;
+  for(let j=at;j<order.length;j++){
+   const i=order[j],cost=spent+costs[ids[i]];
+   if(cost>pt)continue;
+   selected.push(i);
+   if(!visit(j+1,cost,caps+rows[i].cap))return false;
+   selected.pop()
+  }
+  return true
+ }
+ return visit(0,0,3*s.n)&&best?Math.min(coarse,best):coarse
 }
 function solve(s,report){
  const pins=s.pins||[],seed=cells.map(i=>pins.includes(i)?s.grid[i]:0);
@@ -1405,7 +1590,10 @@ function solve(s,report){
    }
   }
  }
- const minimum=shopping?missing.length:extra?0:k;
+ const stars=s.objective==='stars',cap=id=>10+5*cards[baseId(id)].rank;
+ const fixedStars=3*s.n+pins.reduce((sum,i)=>sum+(seed[i]?cap(seed[i]):0),0);
+ let ceiling=stars?fixedStars+capBound(pool,k,costs,limitPT-pinnedCost,cap):null;
+ const minimum=shopping||stars?missing.length:extra?0:k;
  let combos=0,choose=1;
  for(let i=0;i<=k;i++){
   if(i)choose=choose*(free-i+1)/i;
@@ -1434,7 +1622,8 @@ function solve(s,report){
  function update(done=false){
   const now=performance.now();
   if(!bg||(!done&&now-then<200))return;
-  then=now;report({g:bg,pos:bp,open:bo,backup,n,best,done,exact,capacity,elapsed:(now-start)/1000})
+  const upper=stars&&done&&exact?Math.floor(best/10000):ceiling;
+  then=now;report({g:bg,pos:bp,open:bo,backup,n,best,done,exact,upper,capacity,elapsed:(now-start)/1000})
  }
  function trial(g,pos){
   const cost=shopping?layoutCost(s,g):0;
@@ -1448,7 +1637,7 @@ function solve(s,report){
   return v
  }
  // Keep an existing legal lineup as a baseline even while planning extra cells.
- if(valid(original)&&matchesInventory(s,s.grid)&&(shopping||extra||s.grid.filter(Boolean).length===k+pins.length)&&s.grid.every((id,i)=>!id||original.open[i]&&!s.pos.some(p=>sq(p).includes(i)))){
+ if(valid(original)&&matchesInventory(s,s.grid)&&(stars||shopping||extra||s.grid.filter(Boolean).length===k+pins.length)&&s.grid.every((id,i)=>!id||original.open[i]&&!s.pos.some(p=>sq(p).includes(i)))){
   if(extra)active=regions(original.open,s.pos,size).next().value;
   if(active)trial(s.grid,s.pos);
   active=s.open
@@ -1464,14 +1653,32 @@ function solve(s,report){
   trial(g,witness.pos);
   then=-Infinity;update()
  }
- const rand=m=>Math.floor(Math.random()*m);
+ let state=1;
+ // Reproducible opening, independent restarts afterwards.
+ function rng(){
+  if(!stars||n>=240000)return Math.random();
+  state^=state<<13;state^=state>>>17;state^=state<<5;
+  return (state>>>0)/4294967296
+ }
+ const rand=m=>Math.floor(rng()*m);
  if(exact){
+  if(stars)groups.sort((a,b)=>cap(b[0])-cap(a[0]));
+  const caps=groups.map(group=>cap(group[0]));
   for(const {pos,open} of plans||layouts()){
    active=open;
    if(constrained&&!needSeats(pos,open))continue;
    const spots=slots(pos,open),g=seed.slice();
    const used=groups.map(()=>0);
-   function place(first,left,spent=pinnedCost){
+   function place(first,left,spent=pinnedCost,bound=fixedStars){
+    if(stars&&bg){
+     let high=bound,need=left;
+     for(let j=0;need&&j<groups.length;j++){
+      const take=Math.min(need,groups[j].length-used[j]);
+      high+=take*caps[j];need-=take
+     }
+     // Preserve ties for traits, adjacency and cheaper purchases.
+     if(high<Math.floor(best/10000))return
+    }
     if(!left){trial(g,pos);return}
     for(let i=first;i<=spots.length-left;i++){
      const cell=spots[i];
@@ -1480,7 +1687,7 @@ function solve(s,report){
       const cost=costs[groups[j][0]];
       if(spent+cost>limitPT)continue;
       g[cell]=groups[j][used[j]++];
-      place(i+1,left-1,spent+cost);
+      place(i+1,left-1,spent+cost,bound+caps[j]);
       used[j]--;g[cell]=0
      }
     }
@@ -1495,6 +1702,8 @@ function solve(s,report){
   // Sample several legal starts without excluding lower-link arrangements.
   const triangle=s.n===3&&boards[s.board].name==='三角进攻';
   const edges=cells.map(p=>cells.filter(i=>!sq(p).includes(i)&&areas[i][3].some(j=>sq(p).includes(j))));
+  const starts=stars&&budget>=1?starStarts(s,sets,size,pins,edges,triangle,start+budget*100):[];
+  if(stars&&budget>=1)ceiling=spatialBound(s,sets,size,pins,costs,limitPT,ceiling,start+budget*180);
   function shared(pos){
    const links=new Uint8Array(36);
    for(const p of pos)for(const i of edges[p])links[i]++;
@@ -1522,12 +1731,15 @@ function solve(s,report){
   }
   if(bg)retain({v:best,g:bg,pos:bp,open:bo});
   while(performance.now()-start<budget*1000||!bg){
+   if(stars&&bg&&Math.floor(best/10000)===ceiling)break;
    const prior=best;
    local=null;
    // Reserve independent restarts even when a very good early solution exists.
-   const parent=elite.length&&rounds%4&&stale%40<32?elite[Math.floor(Math.random()**2*elite.length)]:null;
+   const opening=rounds<starts.length*4?starts[rounds%starts.length]:null;
+   const parent=elite.length&&!opening&&rounds%4&&stale%40<32?elite[Math.floor(rng()**2*elite.length)]:null;
    let pos=parent?parent.pos:sets[rand(sets.length)];
-   if(!parent&&triangle&&rounds%12!==8){
+   if(opening)pos=opening.pos;
+   else if(!parent&&triangle&&rounds%12!==8){
     let rank=shared(pos);
     for(let j=0;j<16;j++){
      const candidate=sets[rand(sets.length)],v=shared(candidate);
@@ -1538,12 +1750,13 @@ function solve(s,report){
    const mode=rand(4);
    if(parent&&mode===0&&s.n&&!s.fixed){
     const alt=pos.slice(),a=rand(s.n),b=rand(s.n);
-    if(a!==b&&Math.random()<.3)[alt[a],alt[b]]=[alt[b],alt[a]];
+    if(a!==b&&rng()<.3)[alt[a],alt[b]]=[alt[b],alt[a]];
     else alt[a]=sets[rand(sets.length)][a];
     if(valid(extra?full:s,alt))pos=alt
    }
    if(extra){
-    if(parent&&mode===1)active=parent.open;
+    if(opening)active=opening.open;
+    else if(parent&&mode===1)active=parent.open;
     else{
      // Keep part of a successful region, then regrow the rest around roles and pins.
      const fixed=pins.slice();
@@ -1557,7 +1770,7 @@ function solve(s,report){
       const room=extra-[...used,...pins].filter(i=>!s.open[i]).length;
       fixed.push(...sharedCells.slice(0,Math.max(0,room)))
      }
-     const open=regions(s.open,pos,size,true,fixed).next().value;
+     const open=regions(s.open,pos,size,true,fixed,rng).next().value;
      if(open)active=open;
      else if(parent){pos=parent.pos;active=parent.open}
      else {const plan=plans[rand(plans.length)];pos=plan.pos;active=plan.open}
@@ -1596,12 +1809,12 @@ function solve(s,report){
    let value=visit(g,pos);
    const steps=occupied.length?60+18*occupied.length:0;
    for(let t=0;t<steps;t++){
-    const ai=rand(occupied.length),i=occupied[ai],outside=rest.length&&Math.random()<.32,j=outside?rand(rest.length):spots[rand(spots.length)];
+    const ai=rand(occupied.length),i=occupied[ai],outside=rest.length&&rng()<.32,j=outside?rand(rest.length):spots[rand(spots.length)];
     if(!outside&&j===i)continue;
     const old=g[i],target=outside?rest[j]:g[j];
     g[i]=target;if(!outside)g[j]=old;
     let newValue=visit(g,pos);
-    if(newValue>=value||Math.random()<Math.exp((newValue-value)/(10000*(.02+5*(1-t/steps)**2)))){
+    if(newValue>=value||rng()<Math.exp((newValue-value)/(10000*(.02+5*(1-t/steps)**2)))){
      value=newValue;
      if(outside)rest[j]=old;
      else if(!target)occupied[ai]=j
@@ -1642,7 +1855,7 @@ function solve(s,report){
     active=base.open
    }
    // Some cards benefit from empty neighbors. Keep pins, try omitting other copies.
-   if(extra||shopping){
+   if(extra||shopping||stars){
     let v=score(g,pos);
     for(const i of shuffle(occupied)){
      const id=g[i];g[i]=0;
@@ -1891,14 +2104,23 @@ async function scanCards({w,h,data:d}){
    const rank=strip(x,y);
    if(!rank){x++;continue}
    const l=x;
+   // Resampling can leave one missing pixel across an otherwise solid band.
    while(x<w&&strip(x,y)===rank)x++;
+   if(x-l>=10&&x-l<27&&x+6<w&&strip(x+1,y)===rank&&strip(x+6,y)===rank){
+    x++;while(x<w&&strip(x,y)===rank)x++
+   }
    const side=x-l;
    if(side<27||side>Math.min(w,420)||y<side*.7)continue;
    // A pending label itself can look like a small purple rarity strip.
-   if(d[4*(y*w+l)]<155&&rank===3)continue;
-   let tall=0,label=0,ownedTag=0,divider=0,bottom=0;
+   if(rank===3){
+    let badgePixels=0;
+    for(let i=l;i<x;i++)if(d[4*(y*w+i)]<155)badgePixels++;
+    if(badgePixels>side*.25)continue
+   }
+   let band=0,tall=0,label=0,ownedTag=0,divider=0,bottom=0;
    for(let i=1;i<20;i++){
     const u=l+Math.floor(side*i/20);
+    if(strip(u,y+Math.round(side*.17))===rank)band++;
     if(d[4*((y+Math.round(side*.23))*w+u)]<100)divider++;
     if(strip(u,y+Math.round(side*.45))===rank)bottom++;
     for(const f of [.34,.39,.44])if(strip(u,y+Math.round(side*f))===rank)tall++;
@@ -1910,15 +2132,32 @@ async function scanCards({w,h,data:d}){
    }
    const priceStrip=tall>=28,overlay=label>28;
    // Do not treat a cropped price strip as a free inventory card.
-   if(y+side*.19>=h||priceStrip&&bottom<10||!priceStrip&&(divider>15&&tall>0||ownedTag>12))continue;
-   const covered=(i,j)=>overlay&&!priceStrip?i>=side*.29&&j>=-side*.23:priceStrip&&ownedTag>12&&i>side*.59&&j>=-side*.19;
+   if(band<5||y+side*.19>=h||priceStrip&&bottom<10||!priceStrip&&(divider>15&&tall>0||ownedTag>12))continue;
+   const covered=(i,j)=>overlay&&!priceStrip?i>=side*.27&&j>=-side*.25:priceStrip&&ownedTag>12&&i>side*.59&&j>=-side*.19;
    if(boxes.some(b=>l<b.x+b.side*.85&&x>b.x+b.side*.15&&Math.abs(b.y-y)<b.side*.45))continue;
    let whites=0;
    for(let j=1;j<=8;j++)for(let i=1;i<=9;i++)if(light(l+Math.floor(side*i/10),y-Math.round(side*j*.095)))whites++;
-   if(whites<30)continue;
+   if(whites<(overlay?21:30))continue;
+   // A true tag has a dark backing. Reject coloured fragments from portraits.
+   let backing=0;
+   for(let j=-Math.floor(.74*side);j<-.48*side;j++)for(let i=Math.floor(.72*side);i<side;i++){
+    const z=4*((j+y)*w+l+i);
+    if(Math.max(d[z],d[z+1],d[z+2])<110)backing++
+   }
+   if(backing<side*side*.025)continue;
+   // A coloured glint brightens some channels much more than others.
+   // Look only inside the artwork, outside the tag and purchase label.
+   let tinted=0;
+   for(let j=-Math.floor(side*.69);j<-side*.24;j++)for(let i=Math.ceil(side*.18);i<side*.62;i++){
+    const p=((j+y)*w+l+i)*4,r=d[p],g=d[p+1],b=d[p+2];
+    if(Math.max(r,g,b)>165&&Math.max(r,g,b)-Math.min(r,g,b)>70)tinted++
+   }
+   const glow=tinted>side*side*.009;
+   // Thin strokes on small, downsampled cards blend with the white background.
+   const inkLimit=side<55&&overlay?175:133;
    const dark=(i,j)=>{
     const p=((j+y)*w+l+i)*4;
-    return !covered(i,j)&&d[p]<133&&d[p+1]<133&&d[p+2]<133&&!(i>side*.625&&j<-.39*side)&&!(i<side*.29&&j<-.515*side)
+    return !covered(i,j)&&(glow?Math.min(d[p],d[p+1],d[p+2])<145:Math.max(d[p],d[p+1],d[p+2])<inkLimit)&&!(i>side*.625&&j<-.39*side)&&!(i<side*.29&&j<-.515*side)
    };
    let a=side,b=0,c=0,e=-side;
    for(let j=-Math.floor(.795*side);j<-side*.008;j++)for(let i=Math.ceil(.055*side);i<side*.945;i++)if(dark(i,j)){
@@ -1929,7 +2168,7 @@ async function scanCards({w,h,data:d}){
    for(let j=-Math.round(side*.76);j<-.43*side;j++)for(let i=Math.floor(.68*side);i<side;i++){
     const p=((y+j)*w+l+i)*4,r=d[p],g=d[p+1],b=d[p+2];
     const tag=pixelClass(tagRGB,r,g,b,75);
-    if(tag)votes[tag]++
+    if(tag&&Math.max(r,g,b)-Math.min(r,g,b)>52)votes[tag]++
    }
    const tag=votes.indexOf(Math.max(...votes));
    if(!tag||votes[tag]<side*side*.002)continue;
@@ -1951,7 +2190,7 @@ async function scanCards({w,h,data:d}){
    const matches=templates.filter(m=>cards[m.id].rank===rank&&cards[m.id].tag===tag).map(m=>[m.id,similarity(m)]).sort((a,b)=>b[1]-a[1]);
    if(!matches.length||matches[0][1]<.37)continue;
    if(priceStrip&&(!anchor||l<anchor.x))anchor={x:l,side};
-   boxes.push({paid:priceStrip||overlay,x:l,y,side,id:matches[0][0],score:matches[0][1],gap:matches[0][1]-(matches[1]?.[1]||0)})
+   boxes.push({glow,paid:priceStrip||overlay,x:l,y,side,id:matches[0][0],score:matches[0][1],gap:matches[0][1]-(matches[1]?.[1]||0)})
   }
  }
  if(anchor){
@@ -2029,7 +2268,7 @@ function reviewCards(px,hits){
  const options=Object.entries(cards).map(([id,c])=>'<option value="'+id+'">'+esc(c.name)+'</option>').join('');
 
  const pt=hits.pt;
- $('review').innerHTML='<div class="scanBudget"><label class="budgetSwitch"><input type="checkbox" id="scanCost" '+(s.shop?.budgeted?'checked':'')+'><span>考虑预算/<wbr>加入商店卡牌</span></label><label id="scanMoney">总预算 PT <input id="ptInput" type="number" min="0" value="'+(pt?.total??s.shop?.pt??'')+'"></label></div>'+
+ $('review').innerHTML='<div class="scanBudget"><label class="budgetSwitch"><input type="checkbox" id="scanCost" '+(s.shop?.budgeted?'checked':'')+'><span>商店规划</span></label><label id="scanMoney">总预算 PT <input id="ptInput" type="number" min="0" value="'+(pt?.total??s.shop?.pt??'')+'"></label></div>'+
   '<div id="shotCount"></div><div id="scanRows"></div><div id="shopError" role="alert"></div><button id="applyShot" class="primary">确认导入</button>';
  const rows=$('scanRows');
  function entries(){
@@ -2853,7 +3092,7 @@ function drawStock(added=0,append=true){
  list.scrollLeft=added&&append?list.scrollWidth:left;
  if(added&&!append)list.querySelector('[data-copy="'+added+'"]')?.scrollIntoView?.({block:'nearest',inline:'nearest'});
  $('pickerHint').textContent=(added?'已添加 '+cards[baseId(added)].name+' · 等级 '+s.pick[added]+'　':'')+
-  (charge&&!s.shop?.budgeted?'当前不考虑预算，所有卡均免费参与。开启预算后按标价计算。':'点击追加到末尾，拖入库存可插到指定位置。')
+  (charge&&!s.shop?.budgeted?'商店规划已关闭，所有卡均免费参与。开启后按标价计算。':'点击追加到末尾，拖入库存可插到指定位置。')
 }
 function addToStock(id,index=null){
  if(!cards[id])return;
@@ -3129,7 +3368,11 @@ function run(){
   w.hasLayout=true;
   if(d.done){saveLayout(d.backup);stop()}
   if(changed||d.done){draw();library();}
-  $('progress').textContent=(s.objective==='stars'?'总星数优先':'角色收益优先')+' · '+(d.done?(d.exact?'已遍历 · 推荐布局':'限时搜索 · 推荐布局'):(d.exact?'穷举中':'搜索中'))+' · 已评分 '+d.n.toLocaleString()+' 次 · '+d.elapsed.toFixed(1)+' 秒'+(d.done?' · 星数 '+(stats.total>=initial?'+':'')+(stats.total-initial)+' · 下方查看角色收益':'')+(d.exact&&d.capacity&&!d.done?' · 约 '+Math.min(99,Math.floor(d.n/d.capacity*100))+'%':'')
+  const stars=s.objective==='stars';
+  const status=stars&&d.done
+   ?(d.upper===stats.total?'总星数已证最优':'限时最佳 · 理论上限 '+d.upper+' 星 · 最多差 '+(d.upper-stats.total)+' 星')
+   :d.done?(d.exact?'已遍历 · 推荐布局':'限时搜索 · 推荐布局'):(d.exact?'穷举中':'搜索中');
+  $('progress').textContent=(stars?'总星数优先':'角色收益优先')+' · '+status+' · 已评分 '+d.n.toLocaleString()+' 次 · '+d.elapsed.toFixed(1)+' 秒'+(d.done?' · 星数 '+(stats.total>=initial?'+':'')+(stats.total-initial)+(stars?'':' · 下方查看角色收益'):'')+(d.exact&&d.capacity&&!d.done?' · 约 '+Math.min(99,Math.floor(d.n/d.capacity*100))+'%':'')
  };
  w.onerror=e=>{stop();draw();toast('计算异常，请检查浏览器是否允许本地 Worker')};
  w.postMessage(s)
@@ -3149,7 +3392,7 @@ modal(`<section class="start-notice">
  </section>
  <section aria-labelledby="shopHeading">
   <h4 id="shopHeading"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11v10h16V11M3 8l2-5h14l2 5v1a3 3 0 0 1-6 0 3 3 0 0 1-6 0 3 3 0 0 1-6 0zM9 21v-6h6v6"/></svg>商店规划<span class="trialFlag"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 2 21h20L12 3ZM12 10v4m0 3v.3"/></svg>测试中</span></h4>
-  <label class="startBudget"><span>考虑预算/加入商店卡牌</span><input type="checkbox" role="switch" id="startBudget" ${s.shop?.budgeted?'checked':''} onchange="toggleBudget(this.checked)" aria-describedby="budgetHelp"></label>
+  <label class="startBudget"><span>启用商店规划</span><input type="checkbox" role="switch" id="startBudget" ${s.shop?.budgeted?'checked':''} onchange="toggleBudget(this.checked)" aria-describedby="budgetHelp"></label>
   <p id="budgetHelp">关闭时，所有卡牌免费参与排布。开启后，未购买的卡牌按单价计费，请在右侧库存核对总预算和购买清单。</p>
  </section>
  <div class="startFooter">设置自动保存，可随时修改。排布不模拟完整战斗，结果仅供参考。</div>

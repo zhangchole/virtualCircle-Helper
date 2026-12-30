@@ -43,7 +43,7 @@
 <button class="scanAction" onclick="openScan()"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9V5a2 2 0 0 1 2-2h4m6 0h4a2 2 0 0 1 2 2v4M3 15v4a2 2 0 0 0 2 2h4m6 0h4a2 2 0 0 0 2-2v-4M4 12h16"/></svg>识别截图</button>
 </div>
 <div class="stockSettings">
-<label class="budgetSwitch" title="关闭时所有卡免费参与，开启时仅未购买的卡计费。商店只识别完整卡图。"><input type="checkbox" role="switch" id="budgetToggle" onchange="toggleBudget(this.checked)"><span>考虑预算/<wbr>加入商店卡牌</span></label>
+<label class="budgetSwitch" title="关闭时所有卡免费参与，开启时仅未购买的卡计费。商店只识别完整卡图。"><input type="checkbox" role="switch" id="budgetToggle" onchange="toggleBudget(this.checked)"><span>商店规划</span></label>
 <button id="mustChoose" onclick="chooseTraits()">必激活特性</button>
 </div>
 <div id="requiredNames"></div>

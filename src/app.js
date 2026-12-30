@@ -709,7 +709,7 @@ function drawStock(added=0,append=true){
  list.scrollLeft=added&&append?list.scrollWidth:left;
  if(added&&!append)list.querySelector('[data-copy="'+added+'"]')?.scrollIntoView?.({block:'nearest',inline:'nearest'});
  $('pickerHint').textContent=(added?'已添加 '+cards[baseId(added)].name+' · 等级 '+s.pick[added]+'　':'')+
-  (charge&&!s.shop?.budgeted?'当前不考虑预算，所有卡均免费参与。开启预算后按标价计算。':'点击追加到末尾，拖入库存可插到指定位置。')
+  (charge&&!s.shop?.budgeted?'商店规划已关闭，所有卡均免费参与。开启后按标价计算。':'点击追加到末尾，拖入库存可插到指定位置。')
 }
 function addToStock(id,index=null){
  if(!cards[id])return;
@@ -985,7 +985,11 @@ function run(){
   w.hasLayout=true;
   if(d.done){saveLayout(d.backup);stop()}
   if(changed||d.done){draw();library();}
-  $('progress').textContent=(s.objective==='stars'?'总星数优先':'角色收益优先')+' · '+(d.done?(d.exact?'已遍历 · 推荐布局':'限时搜索 · 推荐布局'):(d.exact?'穷举中':'搜索中'))+' · 已评分 '+d.n.toLocaleString()+' 次 · '+d.elapsed.toFixed(1)+' 秒'+(d.done?' · 星数 '+(stats.total>=initial?'+':'')+(stats.total-initial)+' · 下方查看角色收益':'')+(d.exact&&d.capacity&&!d.done?' · 约 '+Math.min(99,Math.floor(d.n/d.capacity*100))+'%':'')
+  const stars=s.objective==='stars';
+  const status=stars&&d.done
+   ?(d.upper===stats.total?'总星数已证最优':'限时最佳 · 理论上限 '+d.upper+' 星 · 最多差 '+(d.upper-stats.total)+' 星')
+   :d.done?(d.exact?'已遍历 · 推荐布局':'限时搜索 · 推荐布局'):(d.exact?'穷举中':'搜索中');
+  $('progress').textContent=(stars?'总星数优先':'角色收益优先')+' · '+status+' · 已评分 '+d.n.toLocaleString()+' 次 · '+d.elapsed.toFixed(1)+' 秒'+(d.done?' · 星数 '+(stats.total>=initial?'+':'')+(stats.total-initial)+(stars?'':' · 下方查看角色收益'):'')+(d.exact&&d.capacity&&!d.done?' · 约 '+Math.min(99,Math.floor(d.n/d.capacity*100))+'%':'')
  };
  w.onerror=e=>{stop();draw();toast('计算异常，请检查浏览器是否允许本地 Worker')};
  w.postMessage(s)
@@ -1005,7 +1009,7 @@ modal(`<section class="start-notice">
  </section>
  <section aria-labelledby="shopHeading">
   <h4 id="shopHeading"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11v10h16V11M3 8l2-5h14l2 5v1a3 3 0 0 1-6 0 3 3 0 0 1-6 0 3 3 0 0 1-6 0zM9 21v-6h6v6"/></svg>商店规划<span class="trialFlag"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 2 21h20L12 3ZM12 10v4m0 3v.3"/></svg>测试中</span></h4>
-  <label class="startBudget"><span>考虑预算/加入商店卡牌</span><input type="checkbox" role="switch" id="startBudget" ${s.shop?.budgeted?'checked':''} onchange="toggleBudget(this.checked)" aria-describedby="budgetHelp"></label>
+  <label class="startBudget"><span>启用商店规划</span><input type="checkbox" role="switch" id="startBudget" ${s.shop?.budgeted?'checked':''} onchange="toggleBudget(this.checked)" aria-describedby="budgetHelp"></label>
   <p id="budgetHelp">关闭时，所有卡牌免费参与排布。开启后，未购买的卡牌按单价计费，请在右侧库存核对总预算和购买清单。</p>
  </section>
  <div class="startFooter">设置自动保存，可随时修改。排布不模拟完整战斗，结果仅供参考。</div>

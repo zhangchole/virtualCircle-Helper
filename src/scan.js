@@ -227,14 +227,23 @@ async function scanCards({w,h,data:d}){
    const rank=strip(x,y);
    if(!rank){x++;continue}
    const l=x;
+   // Resampling can leave one missing pixel across an otherwise solid band.
    while(x<w&&strip(x,y)===rank)x++;
+   if(x-l>=10&&x-l<27&&x+6<w&&strip(x+1,y)===rank&&strip(x+6,y)===rank){
+    x++;while(x<w&&strip(x,y)===rank)x++
+   }
    const side=x-l;
    if(side<27||side>Math.min(w,420)||y<side*.7)continue;
    // A pending label itself can look like a small purple rarity strip.
-   if(d[4*(y*w+l)]<155&&rank===3)continue;
-   let tall=0,label=0,ownedTag=0,divider=0,bottom=0;
+   if(rank===3){
+    let badgePixels=0;
+    for(let i=l;i<x;i++)if(d[4*(y*w+i)]<155)badgePixels++;
+    if(badgePixels>side*.25)continue
+   }
+   let band=0,tall=0,label=0,ownedTag=0,divider=0,bottom=0;
    for(let i=1;i<20;i++){
     const u=l+Math.floor(side*i/20);
+    if(strip(u,y+Math.round(side*.17))===rank)band++;
     if(d[4*((y+Math.round(side*.23))*w+u)]<100)divider++;
     if(strip(u,y+Math.round(side*.45))===rank)bottom++;
     for(const f of [.34,.39,.44])if(strip(u,y+Math.round(side*f))===rank)tall++;
@@ -246,15 +255,32 @@ async function scanCards({w,h,data:d}){
    }
    const priceStrip=tall>=28,overlay=label>28;
    // Do not treat a cropped price strip as a free inventory card.
-   if(y+side*.19>=h||priceStrip&&bottom<10||!priceStrip&&(divider>15&&tall>0||ownedTag>12))continue;
-   const covered=(i,j)=>overlay&&!priceStrip?i>=side*.29&&j>=-side*.23:priceStrip&&ownedTag>12&&i>side*.59&&j>=-side*.19;
+   if(band<5||y+side*.19>=h||priceStrip&&bottom<10||!priceStrip&&(divider>15&&tall>0||ownedTag>12))continue;
+   const covered=(i,j)=>overlay&&!priceStrip?i>=side*.27&&j>=-side*.25:priceStrip&&ownedTag>12&&i>side*.59&&j>=-side*.19;
    if(boxes.some(b=>l<b.x+b.side*.85&&x>b.x+b.side*.15&&Math.abs(b.y-y)<b.side*.45))continue;
    let whites=0;
    for(let j=1;j<=8;j++)for(let i=1;i<=9;i++)if(light(l+Math.floor(side*i/10),y-Math.round(side*j*.095)))whites++;
-   if(whites<30)continue;
+   if(whites<(overlay?21:30))continue;
+   // A true tag has a dark backing. Reject coloured fragments from portraits.
+   let backing=0;
+   for(let j=-Math.floor(.74*side);j<-.48*side;j++)for(let i=Math.floor(.72*side);i<side;i++){
+    const z=4*((j+y)*w+l+i);
+    if(Math.max(d[z],d[z+1],d[z+2])<110)backing++
+   }
+   if(backing<side*side*.025)continue;
+   // A coloured glint brightens some channels much more than others.
+   // Look only inside the artwork, outside the tag and purchase label.
+   let tinted=0;
+   for(let j=-Math.floor(side*.69);j<-side*.24;j++)for(let i=Math.ceil(side*.18);i<side*.62;i++){
+    const p=((j+y)*w+l+i)*4,r=d[p],g=d[p+1],b=d[p+2];
+    if(Math.max(r,g,b)>165&&Math.max(r,g,b)-Math.min(r,g,b)>70)tinted++
+   }
+   const glow=tinted>side*side*.009;
+   // Thin strokes on small, downsampled cards blend with the white background.
+   const inkLimit=side<55&&overlay?175:133;
    const dark=(i,j)=>{
     const p=((j+y)*w+l+i)*4;
-    return !covered(i,j)&&d[p]<133&&d[p+1]<133&&d[p+2]<133&&!(i>side*.625&&j<-.39*side)&&!(i<side*.29&&j<-.515*side)
+    return !covered(i,j)&&(glow?Math.min(d[p],d[p+1],d[p+2])<145:Math.max(d[p],d[p+1],d[p+2])<inkLimit)&&!(i>side*.625&&j<-.39*side)&&!(i<side*.29&&j<-.515*side)
    };
    let a=side,b=0,c=0,e=-side;
    for(let j=-Math.floor(.795*side);j<-side*.008;j++)for(let i=Math.ceil(.055*side);i<side*.945;i++)if(dark(i,j)){
@@ -265,7 +291,7 @@ async function scanCards({w,h,data:d}){
    for(let j=-Math.round(side*.76);j<-.43*side;j++)for(let i=Math.floor(.68*side);i<side;i++){
     const p=((y+j)*w+l+i)*4,r=d[p],g=d[p+1],b=d[p+2];
     const tag=pixelClass(tagRGB,r,g,b,75);
-    if(tag)votes[tag]++
+    if(tag&&Math.max(r,g,b)-Math.min(r,g,b)>52)votes[tag]++
    }
    const tag=votes.indexOf(Math.max(...votes));
    if(!tag||votes[tag]<side*side*.002)continue;
@@ -287,7 +313,7 @@ async function scanCards({w,h,data:d}){
    const matches=templates.filter(m=>cards[m.id].rank===rank&&cards[m.id].tag===tag).map(m=>[m.id,similarity(m)]).sort((a,b)=>b[1]-a[1]);
    if(!matches.length||matches[0][1]<.37)continue;
    if(priceStrip&&(!anchor||l<anchor.x))anchor={x:l,side};
-   boxes.push({paid:priceStrip||overlay,x:l,y,side,id:matches[0][0],score:matches[0][1],gap:matches[0][1]-(matches[1]?.[1]||0)})
+   boxes.push({glow,paid:priceStrip||overlay,x:l,y,side,id:matches[0][0],score:matches[0][1],gap:matches[0][1]-(matches[1]?.[1]||0)})
   }
  }
  if(anchor){
@@ -365,7 +391,7 @@ function reviewCards(px,hits){
  const options=Object.entries(cards).map(([id,c])=>'<option value="'+id+'">'+esc(c.name)+'</option>').join('');
 
  const pt=hits.pt;
- $('review').innerHTML='<div class="scanBudget"><label class="budgetSwitch"><input type="checkbox" id="scanCost" '+(s.shop?.budgeted?'checked':'')+'><span>考虑预算/<wbr>加入商店卡牌</span></label><label id="scanMoney">总预算 PT <input id="ptInput" type="number" min="0" value="'+(pt?.total??s.shop?.pt??'')+'"></label></div>'+
+ $('review').innerHTML='<div class="scanBudget"><label class="budgetSwitch"><input type="checkbox" id="scanCost" '+(s.shop?.budgeted?'checked':'')+'><span>商店规划</span></label><label id="scanMoney">总预算 PT <input id="ptInput" type="number" min="0" value="'+(pt?.total??s.shop?.pt??'')+'"></label></div>'+
   '<div id="shotCount"></div><div id="scanRows"></div><div id="shopError" role="alert"></div><button id="applyShot" class="primary">确认导入</button>';
  const rows=$('scanRows');
  function entries(){

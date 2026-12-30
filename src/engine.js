@@ -92,6 +92,69 @@ function meetsTraits(state,grid){
 function teamLogic(s){
  return s.roles.slice(0,s.n).reduce((sum,row)=>sum+row[1],0)
 }
+// The optimistic caller supplies maximum neighbor counts. For absence and
+// exact-count conditions allow the bonus even when that maximum is larger.
+function applyStarRule(id,t,r,l,p,w,logic,sense,count,give,optimistic){
+   const same=()=>count(3,t),row=()=>count(1,t),floor=Math.floor;
+   switch(baseId(id)){
+    case 91101:case 91202:case 91303:case 91401:if(r)give(2);break;
+    case 91102:case 91203:case 91301:case 91402:give(1,3,t);break;
+    case 91103:case 91201:case 91302:case 91403:if(row())give(3);break;
+    case 91304:give((r+row())*2+Math.min(30,floor(logic/450)));break;
+    case 92101:case 92103:if(same())give(1,3,1);if(l>=(baseId(id)===92101?100:300))give(baseId(id)===92101?2:4);break;
+    case 92102:if(row())give(4);if(l>=200)give(2);break;
+    case 92104:if(r)give(3);if(l>=300)give(3);break;
+    case 92201:if(optimistic||!count(2))give(4);if(p>=200)give(2);break;
+    case 92202:if(r)give(3);if(p>=120)give(2);break;
+    case 92203:if(r)give(2);if(optimistic||!count())give(4);break;
+    case 92204:if(r)give(3);if(p>=300)give(3);break;
+    case 92301:if(count(2,t))give(4);if(w>=100)give(2);break;
+    case 92302:if(r)give(2);if(r>=2)give(3);break;
+    case 92303:if(r)give(3);if(w>=300)give(3);break;
+    case 92304:give(same()*2);break;
+    case 92401:if(same())give(4);if(w>=300)give(2);break;
+    case 92402:if(row())give(5);break;
+    case 92403:if(same())give(1,3,t);if(w>=100)give(2);break;
+    case 92404:if(optimistic||!count(3,1))give(3);if(w>=300)give(3);break;
+    case 93101:give(2+(l>=400?3:0),3,t);break;
+    case 93102:give(2,1);if(w>=480)give(3,1,t);break;
+    case 93103:give(3+Math.min(30,floor(logic/650)),2,t);break;
+    case 93104:give((!optimistic&&same()?0:4)+floor(w/350));break;
+    case 93105:give((r?4:0)+floor(l/300));break;
+    case 93201:if(optimistic||count(1)===1)give(3,1);if(l>=200)give(2,1,t);break;
+    case 93202:if(r)give(2,1);give(Math.min(30,floor(sense/800))*2,1,t);break;
+    case 93203:if(count(5,t))give(2,5);give(2+Math.min(30,floor(sense/700)));break;
+    case 93204:if(optimistic||count()===1)give(3,3);give(Math.min(30,floor(logic/650)));break;
+    case 93205:give((r>=2?8:r?3:0)+floor(p/400));break;
+    case 93206:give((same()?6:3)+floor(p/250));break;
+    case 93301:if(optimistic||count(2)===count(2,t))give(4,2,t);give(Math.min(30,floor(logic/600)));break;
+    case 93302:if(r)give(2,5);if(w>=480)give(1,3);break;
+    case 93303:give(3,1,t);if(row())give(1,4,t);break;
+    case 93304:if(count(5,t))give(3,5);if(r)give(2);break;
+    case 93305:give(3+floor(l/400)*2);give(2,1,t,false);break;
+    case 93401:give(2+count()*2);give(floor(l/350),3,t);break;
+    case 93402:give(2,2);give(Math.min(30,floor(sense/800)),1,t);break;
+    case 93403:give(2,5);give(floor(p/500),5,t);break;
+    case 93404:if(optimistic||count(2)===1)give(3,2);give(Math.min(30,floor(sense/400)));break;
+    case 93405:if(r)give(1,4,t);give(+(sense>=600)+ +(sense>=1500),4);break;
+    case 94101:if(r)give(9);give(floor(w/300),1);break;
+    case 94102:give(5+floor(l/300),5,t);break;
+    case 94201:give(4+floor(p/150),5);break;
+    case 94202:give(optimistic||count()===0?12:count()===1?10:0);give(floor(l/150)*2);give(floor(l/150),5,0,false);break;
+    case 94301:if(count(5,4))give(5,5,34);give(floor(w/200)*2);give(floor(w/200),5,34,false);break;
+    case 94302:if(row()>=2)give(6,1);give(floor(l/200)*2,1);break;
+    case 94401:give((r?5:0)+floor(l/300),1);break;
+    case 94402:give(5+floor(p/150)*2,2);break;
+   }
+}
+function boardStarBonus(type,n,t,r,logic,senseStars,special,corner,will){
+   let bonus=0;
+   if(type==='三角进攻')bonus=([2,3].includes(t)?Math.min(5,Math.floor(logic/240)):0)+(n>=3&&r>=2?10:0);
+   else if(type==='区域骑士')bonus=([1,4].includes(t)?senseStars:0)+(n===2&&special?4:0);
+   else if(type==='合锋破阵')bonus=([3,4].includes(t)?senseStars:0)+(n===3&&corner?5:0);
+   else bonus=Math.floor(will/200);
+   return bonus
+}
 function makeScorer(s){
  const board=boards[s.board], type=board.name,team=s.roles.slice(0,s.n);
  const logic=teamLogic(s),sense=teamPerception(s);
@@ -131,65 +194,11 @@ function makeScorer(s){
       star[j]+=v;if(detail)trace[j].push([i,v])
     }
    }
-   const same=()=>count(3,t),row=()=>count(1,t),floor=Math.floor;
-   switch(baseId(id)){
-    case 91101:case 91202:case 91303:case 91401:if(r)give(2);break;
-    case 91102:case 91203:case 91301:case 91402:give(1,3,t);break;
-    case 91103:case 91201:case 91302:case 91403:if(row())give(3);break;
-    case 91304:give((r+row())*2+Math.min(30,floor(logic/450)));break;
-    case 92101:case 92103:if(same())give(1,3,1);if(l>=(baseId(id)===92101?100:300))give(baseId(id)===92101?2:4);break;
-    case 92102:if(row())give(4);if(l>=200)give(2);break;
-    case 92104:if(r)give(3);if(l>=300)give(3);break;
-    case 92201:if(!count(2))give(4);if(p>=200)give(2);break;
-    case 92202:if(r)give(3);if(p>=120)give(2);break;
-    case 92203:if(r)give(2);if(!count())give(4);break;
-    case 92204:if(r)give(3);if(p>=300)give(3);break;
-    case 92301:if(count(2,t))give(4);if(w>=100)give(2);break;
-    case 92302:if(r)give(2);if(r>=2)give(3);break;
-    case 92303:if(r)give(3);if(w>=300)give(3);break;
-    case 92304:give(same()*2);break;
-    case 92401:if(same())give(4);if(w>=300)give(2);break;
-    case 92402:if(row())give(5);break;
-    case 92403:if(same())give(1,3,t);if(w>=100)give(2);break;
-    case 92404:if(!count(3,1))give(3);if(w>=300)give(3);break;
-    case 93101:give(2+(l>=400?3:0),3,t);break;
-    case 93102:give(2,1);if(w>=480)give(3,1,t);break;
-    case 93103:give(3+Math.min(30,floor(logic/650)),2,t);break;
-    case 93104:give((same()?0:4)+floor(w/350));break;
-    case 93105:give((r?4:0)+floor(l/300));break;
-    case 93201:if(count(1)===1)give(3,1);if(l>=200)give(2,1,t);break;
-    case 93202:if(r)give(2,1);give(Math.min(30,floor(sense/800))*2,1,t);break;
-    case 93203:if(count(5,t))give(2,5);give(2+Math.min(30,floor(sense/700)));break;
-    case 93204:if(count()===1)give(3,3);give(Math.min(30,floor(logic/650)));break;
-    case 93205:give((r>=2?8:r?3:0)+floor(p/400));break;
-    case 93206:give((same()?6:3)+floor(p/250));break;
-    case 93301:if(count(2)===count(2,t))give(4,2,t);give(Math.min(30,floor(logic/600)));break;
-    case 93302:if(r)give(2,5);if(w>=480)give(1,3);break;
-    case 93303:give(3,1,t);if(row())give(1,4,t);break;
-    case 93304:if(count(5,t))give(3,5);if(r)give(2);break;
-    case 93305:give(3+floor(l/400)*2);give(2,1,t,false);break;
-    case 93401:give(2+count()*2);give(floor(l/350),3,t);break;
-    case 93402:give(2,2);give(Math.min(30,floor(sense/800)),1,t);break;
-    case 93403:give(2,5);give(floor(p/500),5,t);break;
-    case 93404:if(count(2)===1)give(3,2);give(Math.min(30,floor(sense/400)));break;
-    case 93405:if(r)give(1,4,t);give(+(sense>=600)+ +(sense>=1500),4);break;
-    case 94101:if(r)give(9);give(floor(w/300),1);break;
-    case 94102:give(5+floor(l/300),5,t);break;
-    case 94201:give(4+floor(p/150),5);break;
-    case 94202:give(count()===0?12:count()===1?10:0);give(floor(l/150)*2);give(floor(l/150),5,0,false);break;
-    case 94301:if(count(5,4))give(5,5,34);give(floor(w/200)*2);give(floor(w/200),5,34,false);break;
-    case 94302:if(row()>=2)give(6,1);give(floor(l/200)*2,1);break;
-    case 94401:give((r?5:0)+floor(l/300),1);break;
-    case 94402:give(5+floor(p/150)*2,2);break;
-   }
+   applyStarRule(id,t,r,l,p,w,logic,sense,count,give,false);
   }
   const rows=[];
   for(const i of list){
-   const id=g[i],t=tag[id],r=links[i],special=board.special[i];let bonus=0;
-   if(type==='三角进攻')bonus=([2,3].includes(t)?Math.min(5,Math.floor(logic/240)):0)+(pos.length>=3&&r>=2?10:0);
-   else if(type==='区域骑士')bonus=([1,4].includes(t)?senseStars:0)+(pos.length===2&&special?4:0);
-   else if(type==='合锋破阵')bonus=([3,4].includes(t)?senseStars:0)+(pos.length===3&&corner[i]?5:0);
-   else bonus=Math.floor(W[i]/200);
+   const id=g[i],t=tag[id],r=links[i],special=board.special[i];const bonus=boardStarBonus(type,pos.length,t,r,logic,senseStars,special,corner[i],W[i]);
    const raw=star[i]+bonus,score=Math.min(caps[id],raw);
    total+=score;extra+=bonus;cardSum+=star[i]-s.pick[id];overflow+=raw-score;
    const kind=baseId(id),card=cards[kind];

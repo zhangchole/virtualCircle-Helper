@@ -1,6 +1,6 @@
 // Enumerate final unlocked regions, not permutations of the same unlock route.
 // Player squares are mandatory. An isolated mandatory square needs a bridge.
-function* regions(start,pos,size,random=false,pins=[]){
+function* regions(start,pos,size,random=false,pins=[],rng=Math.random){
  const required=start.slice();
  for(const i of pins)required[i]=true;
  for(const p of pos)for(const j of sq(p))required[j]=true;
@@ -31,7 +31,7 @@ function* regions(start,pos,size,random=false,pins=[]){
   }
   // Visit each frontier cell once, excluding earlier alternatives in siblings.
   if(random)for(let i=front.length-1;i>0;i--){
-   const j=Math.floor(Math.random()*(i+1));[front[i],front[j]]=[front[j],front[i]]
+   const j=Math.floor(rng()*(i+1));[front[i],front[j]]=[front[j],front[i]]
   }
   for(const i of front){
    if(available<left)break;
@@ -43,6 +43,180 @@ function* regions(start,pos,size,random=false,pins=[]){
  }
  const count=required.filter(Boolean).length;
  yield* visit(size-count,36-count)
+}
+// Greedily grow several compact legal regions, one per distinct role footprint.
+// This is only an ordering heuristic. Never use its score to rule out layouts.
+function starStarts(s,sets,size,pins,edges,triangle,deadline){
+ const found=[],seen=new Set(),special=boards[s.board].special;
+ for(const pos of sets){
+  if(performance.now()>deadline)break;
+  const key=pos.slice().sort((a,b)=>a-b).join();
+  if(seen.has(key))continue;
+  seen.add(key);
+  const open=s.open.slice(),role=new Uint8Array(36),links=new Uint8Array(36);
+  for(const p of pos){
+   for(const i of sq(p))role[i]=open[i]=true;
+   for(const i of edges[p])links[i]++
+  }
+  for(const i of pins)open[i]=true;
+  let left=size-open.filter(Boolean).length;
+  if(left<0)continue;
+  function priority(i){
+   let v=(triangle&&links[i]>=2?100:0)+(links[i]?9:0)+links[i]+(special[i]?1:0);
+   for(const j of areas[i][1])if(open[j]&&!role[j])v+=2;
+   for(const j of areas[i][5])if(open[j]&&!role[j])v+=2;
+   return v
+  }
+  while(left>0){
+   let best=-1,at=-1;
+   for(const i of cells)if(canUnlock(open,i)){
+    const v=priority(i);
+    if(v>best){best=v;at=i}
+   }
+   if(at<0)break;
+   open[at]=true;left--
+  }
+  if(left||!unlockRoute(s.board,open).legal)continue;
+  let rank=0;
+  for(const i of cells)if(open[i]&&!role[i])rank+=priority(i);
+  found.push({pos,open,rank})
+ }
+ return found.sort((a,b)=>b.rank-a.rank).slice(0,128)
+}
+// Minimum PT to attain each sum of quality caps, ignoring spatial constraints.
+// Index by multiples of five stars so an arbitrary PT balance cannot inflate memory.
+function capBound(pool,k,costs,pt,cap){
+ if(!k)return 0;
+ if(!pool.some(id=>costs[id]))return pool.map(cap).sort((a,b)=>b-a).slice(0,k).reduce((a,b)=>a+b,0);
+ const dp=Array.from({length:k+1},()=>new Float64Array(6*k+1).fill(Infinity));
+ dp[0][0]=0;
+ let count=0,high=0;
+ for(const id of pool){
+  const v=cap(id)/5;
+  for(let j=Math.min(k,++count);j>0;j--){
+   for(let a=3*(j-1);a<=6*(j-1);a++){
+    const cost=dp[j-1][a]+costs[id];
+    if(cost<=pt&&cost<dp[j][a+v]){
+     dp[j][a+v]=cost;high=Math.max(high,a+v)
+    }
+   }
+  }
+ }
+ return high*5
+}
+// Relax connectivity and role identity, but keep role footprints and the
+// number of cells that can have a positional bonus. Tier 2 includes tier 1.
+function starSeatLimits(s,sets,size,pins,deadline){
+ const board=boards[s.board],seen=new Set(),links=new Uint8Array(36);
+ const edges=cells.map(p=>cells.filter(i=>areas[i][3].some(j=>sq(p).includes(j))));
+ let near=0,premium=0;
+ for(const pos of sets){
+  if(performance.now()>deadline)return null;
+  const key=pos.slice().sort((a,b)=>a-b).join();
+  if(seen.has(key))continue;
+  seen.add(key);links.fill(0);
+  for(const p of pos){
+   const corner=board.name==='合锋破阵'&&[0,4,24,28].includes(p);
+   for(const i of edges[p])links[i]+=corner?2:1
+  }
+  for(const p of pos)for(const i of sq(p))links[i]=255;
+  let room=size,a=0,b=0,c=0,d=0;
+  for(const i of cells){
+   const locked=!s.open[i]&&links[i]!==255&&!pins.includes(i);
+   if(!locked)room--;
+   if(links[i]===255)continue;
+   const high=links[i]>=2||board.name==='区域骑士'&&board.special[i];
+   if(high||links[i]){if(locked)b++;else a++}
+   if(high){if(locked)d++;else c++}
+  }
+  if(room<0)continue;
+  near=Math.max(near,a+Math.min(b,room));
+  premium=Math.max(premium,c+Math.min(d,room))
+ }
+ return {near,premium}
+}
+function spatialBound(s,sets,size,pins,costs,pt,ceiling,deadline){
+ const ids=Object.keys(s.pick).map(Number),slots=Math.min(size-4*s.n,ids.length);
+ if(!slots||ids.length>80)return ceiling;
+ const limits=starSeatLimits(s,sets,size,pins,deadline);
+ if(!limits)return ceiling;
+ const near=Math.min(slots,limits.near),high=Math.min(slots,limits.premium);
+ const logic=teamLogic(s),sense=teamPerception(s),type=boards[s.board].name;
+ const max=k=>Math.max(0,...s.roles.slice(0,s.n).map(row=>row[k]));
+ const l=max(1),p=max(2),w=max(3),tags=ids.map(id=>cards[baseId(id)].tag);
+ const ranges=[0,5,5,4,35,8],counts=tags.map(t=>tags.filter(x=>x===t).length);
+ // A source is allowed to give its best possible bonus to every recipient.
+ // Never count a copy as its own neighbor, or more than slots-1 neighbors.
+ const rows=ids.map((id,i)=>{
+  const t=tags[i],gifts=tags.map(()=>0),self=[];
+  const count=(range=3,tg=0)=>Math.min(slots-1,ranges[range],!tg?ids.length-1:
+    tg===t?counts[i]-1:tags.filter(x=>x===tg).length);
+  for(let tier=0;tier<=2;tier++){
+   const r=tier===2?s.n:tier;
+   let value=s.pick[id]+boardStarBonus(type,s.n,t,r,logic,Math.min(5,Math.floor(sense/300)),tier===2,tier===2,r?w:0);
+   applyStarRule(id,t,r,r?l:0,r?p:0,r?w:0,logic,sense,count,(v,range,tg,own=true)=>{
+    if(own)value+=v;
+    if(tier===2&&range)for(let j=0;j<ids.length;j++)
+     if(i!==j&&(!tg||tg===tags[j]||tg===34&&tags[j]>=3))gifts[j]+=v
+   },true);
+   self.push(value)
+  }
+  return {id,self,gifts,cap:10+5*cards[baseId(id)].rank}
+ });
+ // Assign each copy at most once to a remote, neighboring or premium seat.
+ // Descending count prevents a single card from occupying multiple seats.
+ const stride=high+1,width=(near+1)*stride;
+ function bound(chosen,all){
+  const dp=new Int16Array((slots+1)*width).fill(-1);dp[0]=0;
+  let best=0,n=0;
+  for(const i of chosen){
+   const row=rows[i],incoming=chosen.map(j=>rows[j].gifts[i]).sort((a,b)=>b-a)
+    .slice(0,slots-1).reduce((a,b)=>a+b,0);
+   const v=row.self.map(x=>Math.min(row.cap,x+incoming));
+   n++;
+   for(let m=Math.min(slots,n);m>=(all?n:1);m--){
+    const base=(m-1)*width;
+    for(let a=0;a<=Math.min(m-1,near);a++)for(let b=0;b<=Math.min(a,high);b++){
+     const j=base+a*stride+b,x=dp[j];
+     if(x<0)continue;
+     const next=j+width;
+     dp[next]=Math.max(dp[next],x+v[0]);best=Math.max(best,dp[next]);
+     if(a<near){
+      dp[next+stride]=Math.max(dp[next+stride],x+v[1]);best=Math.max(best,dp[next+stride]);
+      if(b<high){
+       dp[next+stride+1]=Math.max(dp[next+stride+1],x+v[2]);best=Math.max(best,dp[next+stride+1])
+      }
+     }
+    }
+   }
+  }
+  return best+3*s.n
+ }
+ const order=rows.map((_,i)=>i).sort((a,b)=>rows[b].cap-rows[a].cap);
+ const coarse=Math.min(ceiling,bound(order,false));
+ if(ids.length>19||slots>12)return coarse;
+ // Refine by affordable subsets. A partial traversal is NOT an upper bound.
+ const selected=[],fixed=pins.map(i=>s.grid[i]);
+ let best=0,visited=0;
+ function visit(at,spent,caps){
+  if(best===coarse)return true;
+  if(++visited>15000||performance.now()>deadline)return false;
+  let possible=caps;
+  for(let j=at;j<Math.min(order.length,at+slots-selected.length);j++)possible+=rows[order[j]].cap;
+  if(possible<=best)return true;
+  if(caps>best&&fixed.every(id=>selected.some(i=>ids[i]===id))&&
+     (s.must||[]).every(id=>selected.some(i=>baseId(ids[i])===id)))best=Math.max(best,bound(selected,true));
+  if(selected.length===slots)return true;
+  for(let j=at;j<order.length;j++){
+   const i=order[j],cost=spent+costs[ids[i]];
+   if(cost>pt)continue;
+   selected.push(i);
+   if(!visit(j+1,cost,caps+rows[i].cap))return false;
+   selected.pop()
+  }
+  return true
+ }
+ return visit(0,0,3*s.n)&&best?Math.min(coarse,best):coarse
 }
 function solve(s,report){
  const pins=s.pins||[],seed=cells.map(i=>pins.includes(i)?s.grid[i]:0);
@@ -137,7 +311,10 @@ function solve(s,report){
    }
   }
  }
- const minimum=shopping?missing.length:extra?0:k;
+ const stars=s.objective==='stars',cap=id=>10+5*cards[baseId(id)].rank;
+ const fixedStars=3*s.n+pins.reduce((sum,i)=>sum+(seed[i]?cap(seed[i]):0),0);
+ let ceiling=stars?fixedStars+capBound(pool,k,costs,limitPT-pinnedCost,cap):null;
+ const minimum=shopping||stars?missing.length:extra?0:k;
  let combos=0,choose=1;
  for(let i=0;i<=k;i++){
   if(i)choose=choose*(free-i+1)/i;
@@ -166,7 +343,8 @@ function solve(s,report){
  function update(done=false){
   const now=performance.now();
   if(!bg||(!done&&now-then<200))return;
-  then=now;report({g:bg,pos:bp,open:bo,backup,n,best,done,exact,capacity,elapsed:(now-start)/1000})
+  const upper=stars&&done&&exact?Math.floor(best/10000):ceiling;
+  then=now;report({g:bg,pos:bp,open:bo,backup,n,best,done,exact,upper,capacity,elapsed:(now-start)/1000})
  }
  function trial(g,pos){
   const cost=shopping?layoutCost(s,g):0;
@@ -180,7 +358,7 @@ function solve(s,report){
   return v
  }
  // Keep an existing legal lineup as a baseline even while planning extra cells.
- if(valid(original)&&matchesInventory(s,s.grid)&&(shopping||extra||s.grid.filter(Boolean).length===k+pins.length)&&s.grid.every((id,i)=>!id||original.open[i]&&!s.pos.some(p=>sq(p).includes(i)))){
+ if(valid(original)&&matchesInventory(s,s.grid)&&(stars||shopping||extra||s.grid.filter(Boolean).length===k+pins.length)&&s.grid.every((id,i)=>!id||original.open[i]&&!s.pos.some(p=>sq(p).includes(i)))){
   if(extra)active=regions(original.open,s.pos,size).next().value;
   if(active)trial(s.grid,s.pos);
   active=s.open
@@ -196,14 +374,32 @@ function solve(s,report){
   trial(g,witness.pos);
   then=-Infinity;update()
  }
- const rand=m=>Math.floor(Math.random()*m);
+ let state=1;
+ // Reproducible opening, independent restarts afterwards.
+ function rng(){
+  if(!stars||n>=240000)return Math.random();
+  state^=state<<13;state^=state>>>17;state^=state<<5;
+  return (state>>>0)/4294967296
+ }
+ const rand=m=>Math.floor(rng()*m);
  if(exact){
+  if(stars)groups.sort((a,b)=>cap(b[0])-cap(a[0]));
+  const caps=groups.map(group=>cap(group[0]));
   for(const {pos,open} of plans||layouts()){
    active=open;
    if(constrained&&!needSeats(pos,open))continue;
    const spots=slots(pos,open),g=seed.slice();
    const used=groups.map(()=>0);
-   function place(first,left,spent=pinnedCost){
+   function place(first,left,spent=pinnedCost,bound=fixedStars){
+    if(stars&&bg){
+     let high=bound,need=left;
+     for(let j=0;need&&j<groups.length;j++){
+      const take=Math.min(need,groups[j].length-used[j]);
+      high+=take*caps[j];need-=take
+     }
+     // Preserve ties for traits, adjacency and cheaper purchases.
+     if(high<Math.floor(best/10000))return
+    }
     if(!left){trial(g,pos);return}
     for(let i=first;i<=spots.length-left;i++){
      const cell=spots[i];
@@ -212,7 +408,7 @@ function solve(s,report){
       const cost=costs[groups[j][0]];
       if(spent+cost>limitPT)continue;
       g[cell]=groups[j][used[j]++];
-      place(i+1,left-1,spent+cost);
+      place(i+1,left-1,spent+cost,bound+caps[j]);
       used[j]--;g[cell]=0
      }
     }
@@ -227,6 +423,8 @@ function solve(s,report){
   // Sample several legal starts without excluding lower-link arrangements.
   const triangle=s.n===3&&boards[s.board].name==='三角进攻';
   const edges=cells.map(p=>cells.filter(i=>!sq(p).includes(i)&&areas[i][3].some(j=>sq(p).includes(j))));
+  const starts=stars&&budget>=1?starStarts(s,sets,size,pins,edges,triangle,start+budget*100):[];
+  if(stars&&budget>=1)ceiling=spatialBound(s,sets,size,pins,costs,limitPT,ceiling,start+budget*180);
   function shared(pos){
    const links=new Uint8Array(36);
    for(const p of pos)for(const i of edges[p])links[i]++;
@@ -254,12 +452,15 @@ function solve(s,report){
   }
   if(bg)retain({v:best,g:bg,pos:bp,open:bo});
   while(performance.now()-start<budget*1000||!bg){
+   if(stars&&bg&&Math.floor(best/10000)===ceiling)break;
    const prior=best;
    local=null;
    // Reserve independent restarts even when a very good early solution exists.
-   const parent=elite.length&&rounds%4&&stale%40<32?elite[Math.floor(Math.random()**2*elite.length)]:null;
+   const opening=rounds<starts.length*4?starts[rounds%starts.length]:null;
+   const parent=elite.length&&!opening&&rounds%4&&stale%40<32?elite[Math.floor(rng()**2*elite.length)]:null;
    let pos=parent?parent.pos:sets[rand(sets.length)];
-   if(!parent&&triangle&&rounds%12!==8){
+   if(opening)pos=opening.pos;
+   else if(!parent&&triangle&&rounds%12!==8){
     let rank=shared(pos);
     for(let j=0;j<16;j++){
      const candidate=sets[rand(sets.length)],v=shared(candidate);
@@ -270,12 +471,13 @@ function solve(s,report){
    const mode=rand(4);
    if(parent&&mode===0&&s.n&&!s.fixed){
     const alt=pos.slice(),a=rand(s.n),b=rand(s.n);
-    if(a!==b&&Math.random()<.3)[alt[a],alt[b]]=[alt[b],alt[a]];
+    if(a!==b&&rng()<.3)[alt[a],alt[b]]=[alt[b],alt[a]];
     else alt[a]=sets[rand(sets.length)][a];
     if(valid(extra?full:s,alt))pos=alt
    }
    if(extra){
-    if(parent&&mode===1)active=parent.open;
+    if(opening)active=opening.open;
+    else if(parent&&mode===1)active=parent.open;
     else{
      // Keep part of a successful region, then regrow the rest around roles and pins.
      const fixed=pins.slice();
@@ -289,7 +491,7 @@ function solve(s,report){
       const room=extra-[...used,...pins].filter(i=>!s.open[i]).length;
       fixed.push(...sharedCells.slice(0,Math.max(0,room)))
      }
-     const open=regions(s.open,pos,size,true,fixed).next().value;
+     const open=regions(s.open,pos,size,true,fixed,rng).next().value;
      if(open)active=open;
      else if(parent){pos=parent.pos;active=parent.open}
      else {const plan=plans[rand(plans.length)];pos=plan.pos;active=plan.open}
@@ -328,12 +530,12 @@ function solve(s,report){
    let value=visit(g,pos);
    const steps=occupied.length?60+18*occupied.length:0;
    for(let t=0;t<steps;t++){
-    const ai=rand(occupied.length),i=occupied[ai],outside=rest.length&&Math.random()<.32,j=outside?rand(rest.length):spots[rand(spots.length)];
+    const ai=rand(occupied.length),i=occupied[ai],outside=rest.length&&rng()<.32,j=outside?rand(rest.length):spots[rand(spots.length)];
     if(!outside&&j===i)continue;
     const old=g[i],target=outside?rest[j]:g[j];
     g[i]=target;if(!outside)g[j]=old;
     let newValue=visit(g,pos);
-    if(newValue>=value||Math.random()<Math.exp((newValue-value)/(10000*(.02+5*(1-t/steps)**2)))){
+    if(newValue>=value||rng()<Math.exp((newValue-value)/(10000*(.02+5*(1-t/steps)**2)))){
      value=newValue;
      if(outside)rest[j]=old;
      else if(!target)occupied[ai]=j
@@ -374,7 +576,7 @@ function solve(s,report){
     active=base.open
    }
    // Some cards benefit from empty neighbors. Keep pins, try omitting other copies.
-   if(extra||shopping){
+   if(extra||shopping||stars){
     let v=score(g,pos);
     for(const i of shuffle(occupied)){
      const id=g[i];g[i]=0;
