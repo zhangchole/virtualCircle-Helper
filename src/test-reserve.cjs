@@ -40,6 +40,33 @@ try{
  const snapshot=reload(null);
  assert.equal(reload(snapshot),'ready');
  console.log('Saved inventory reload, board unlock and picker passed');
+ Function('document','window','localStorage','setTimeout','assert',code+`
+  changeBoard(14002);
+  for(const name of ['星瞳','扇宝','七海','雪糕'])toggleMember(name);
+  s.open=cells.map(()=>true);s.steps=unlockRoute(s.board,s.open).steps;s.pos=[0,14,27];render();
+  leftView(true);rightView(true);
+  assert.equal($('units').innerHTML.match(/data-unit=/g).length,4);
+  assert.equal(unitPlan('雪糕',4),null);
+  s.rolePins['扇宝']=14;
+  assert.equal(unitPlan('雪糕',14),null);assert.equal(unitPlan('扇宝',-1,true),null);
+  delete s.rolePins['扇宝'];
+  applyUnit(unitPlan('雪糕',14));assert(valid(s));assert.deepEqual(s.bench,['扇宝']);
+  assert.equal(s.pos[s.roles.findIndex(r=>r[0]==='雪糕')],14);
+  applyUnit(unitPlan('雪糕',-1,true));assert.equal(s.n,2);
+  applyUnit(unitPlan('扇宝',14));assert.deepEqual(s.pos,[0,14,27]);
+  undo();assert.equal(s.n,2);undo();assert.equal(s.n,3);
+  atlasLevels[93202]=3;takeAtlas(93202);takeAtlas(93302,0);
+  assert.equal(s.pick[93202],3);assert.equal(stockOrder()[0],93302);
+  leftView(false);changePool('shop');assert(marketOpen&&!$('topPT').hidden);pick(93202,2,true);
+  assert($('goods').innerHTML.includes('data-copy="193202"'));
+  assert(!$('catalog').innerHTML.includes('data-copy="193202"'));
+  clearSide(false);assert.deepEqual(Object.keys(s.pick),['193202']);
+  undo();clearSide(true);assert.deepEqual(Object.keys(s.pick),['93202','93302']);
+  undo();changePool('free');assert.equal(copies(93202).length,2);
+  assert($('catalog').innerHTML.includes('data-copy="193202"'));
+  console.log('Independent sidebars, deployment, locks, shop separation and undo passed')
+ `)(document,{addEventListener:noop},{getItem:()=>null,setItem:noop},noop,assert);
+
  Function('document','window','localStorage','assert','setTimeout',code+`
   changeBoard(14002);toggleMember('星瞳');pick(93202);
   assert.deepEqual(resetPrefs,{manual:false,pins:false,required:false});
@@ -165,12 +192,14 @@ try{
   assert(move(2,1));assert(!move(1,12)); // A1 depends on B1
   assert(move(1,15));assert(!move(15,12)); // initial cell
   assert.equal(s.expand,0);assert($('nextLegend').hidden);
-  changeBoard(14002);set(2);run();
+  changeBoard(14002);set(2);s.shop.unset=true;run();
+  assert(!worker&&$('content').innerHTML.includes('请先选择规划模式'));changePool('stock');run();
   assert(!worker);assert($('content').innerHTML.includes('确认队伍感知'));
   $('acceptSense').onclick();assert(worker&&senseConfirmed);
   const planned=s.open.slice();planned[1]=planned[2]=true;
   worker.onmessage({data:{g:s.grid.slice(),pos:s.pos.slice(),open:planned,done:true,n:1,elapsed:.1}});
   assert.equal(s.expand,0);assert.equal(count(),12);
+  const replay=readConfig(JSON.stringify(exportData()));assert.equal(replay.search.input.state.expand,2);assert.equal(replay.search.result.state.expand,0);
   assert(!$('board').innerHTML.includes(' unlockable'));clickCell(0);assert(!s.open[0]);
   set(1);assert(!$('board').innerHTML.includes(' unlockable'));clickCell(0);
   assert.equal(count(),12);assert.equal(s.expand,0);assert(!$('expand').value);
@@ -179,6 +208,9 @@ try{
   set(4);clickCell(1);assert($('expand').readOnly);assert.equal(s.expand,3);
   undo();assert(!$('expand').readOnly);assert.equal(s.expand,4);
   clickCell(1);resetBoard();assert.equal(s.expand,4);
+  importDraft=replay;restoreConfig('input');assert.equal(s.expand,2);assert.equal(poolMode(),'stock');
+  importDraft=replay;restoreConfig('result');assert.equal(s.expand,0);assert.equal(count(),12);
+  replay.current.state.grid[0]=123456789;assert.throws(()=>readConfig(JSON.stringify(replay)));
   console.log('Quota, drag-to-open, PT rejection, bridge and initial protection, swap, cancellation and undo passed')
  `)(document,{addEventListener:noop},{getItem:()=>null,setItem:noop},assert,noop,class{postMessage(){}terminate(){}});
  Function('document','window','localStorage','assert','setTimeout','Worker',code+`
@@ -194,7 +226,7 @@ try{
   for(const extra of [0,1])for(const done of [false,true]){
    s.open=cells.map(i=>!extra||i!==35);s.steps=unlockRoute(s.board,s.open).steps;
    s.expand=extra;s.pos=[14,0,28];s.planned=[];draw();
-   run();
+   if(!poolMode())changePool("stock");run();
    if(!senseConfirmed&&!skipSense){
     assert(!worker);$('skipSense').checked=true;$('acceptSense').onclick();
     assert(skipSense);senseConfirmed=false
@@ -211,10 +243,12 @@ try{
  Function('document','window','localStorage','assert','setTimeout',code+`
  assert($('content').innerHTML.includes('测试中'));
  assert($('content').innerHTML.includes('id="startBudget"'));
- chooseObjective('stars');toggleBudget(true);
- assert.equal($('budgetToggle').checked,true);
+ const config=readConfig(JSON.stringify(exportData()));assert.equal(config.current.state.board,s.board);assert.equal(config.appVersion,appVersion);delete config.appVersion;assert(readConfig(JSON.stringify(config)));
+ assert.throws(()=>readConfig('{"version":1}'));
+ chooseObjective('stars');changePool('shop');
+ assert.equal($('budgetToggle').value,'shop');
  assert.equal($('objective').value,'stars');
- toggleBudget(false);chooseObjective('fit');
+ changePool('free');chooseObjective('fit');
  $('dialog').close();
  assert.equal(guardEnabled,true);
  assert.equal($('traitGuard').textContent,'关闭限制保护');
@@ -332,16 +366,22 @@ try{
  const paid=copies(93202).find(id=>cardCost(s,id));
  assert.equal(cardCost(s,paid),360);assert.equal(cardCost(s,93202),0);
  s.grid[special]=paid;s.pins=[special];
- toggleBudget(false);assert.equal(s.grid[special],paid);assert.equal(layoutCost(s,s.grid),0);
- toggleBudget(true);assert.equal(layoutCost(s,s.grid),360);
+ changePool('free');assert.equal(s.grid[special],paid);assert.equal(layoutCost(s,s.grid),0);
+ changePool('shop');assert.equal(layoutCost(s,s.grid),360);
+ changePool('stock');assert.equal(poolMode(),'shop');
+ const oldPT=s.shop.pt;s.shop.pt=330;setSelling(true);
+ assert($('purchases').innerHTML.includes('建议出售'));assert.equal($('remainingPT').textContent,'剩余 0 PT');
+ s.pins=[];changePool('stock');assert.equal(s.grid[special],0);assert(s.pick[paid]);assert(!s.shop.sell);
+ setSelling(true);assert(!s.shop.sell);
+ changePool('shop');s.shop.pt=oldPT;s.grid[special]=paid;
  assert.deepEqual(planInventory([],false,null).pick,s.pick);
  s.pins=[];draw();assert.equal($('spentPT').textContent,'预估花费 360 PT');
  assert.equal($('spentBar').style.width,'100%');
  assert.equal($('purchaseCount').textContent,'购买清单 · 1 张');
  assert($('purchases').innerHTML.includes('掌控节奏'));
  $('purchaseDetails').open=true;draw();assert($('purchaseDetails').open);
- toggleBudget(false);assert($('shopBill').hidden);
- toggleBudget(true);assert(!$('shopBill').hidden);
+ changePool('free');assert($('shopBill').hidden);
+ changePool('shop');assert(!$('shopBill').hidden);
  const tooMuch=s.grid.slice();tooMuch[target]=93302;manualLayout(tooMuch);
  assert.equal(s.grid[target],0);
  s.shop=undefined;s.pick={};s.grid.fill(0);s.must=[];
@@ -360,12 +400,12 @@ try{
  $('pickerStock').ondrop({preventDefault:noop});
  assert.equal(dragCard,0);assert.equal(Object.keys(s.shop.offers).length,1);
  assert($('stockList').innerHTML.includes('等级 7'));
- assert.equal(copies(93202).length,2);assert(list().includes('免费'));
+ assert.equal(copies(93202).length,2);assert(list().includes('免费'));assert.equal($('pickerCount').textContent,'1 张');
  editPrice(3,{value:'275'});
  assert($('pickerList').innerHTML.includes('275 PT'));
- toggleBudget(true);changeBudget({value:'500'});
+ changePool('shop');changeBudget({value:'500'});
  const fee=+Object.keys(s.shop.offers)[0];assert.equal(s.pick[fee],7);s.grid[special]=fee;draw();
- assert.equal(cardCost(s,fee),275);assert.equal($('remainingPT').textContent,'剩余 225 PT');
+ assert.equal(cardCost(s,fee),275);assert.equal($('remainingPT').textContent,'剩余 225 PT');assert.equal($('topPT').textContent,'275 / 500 PT');
  changeBudget({value:'300'});assert.equal($('remainingPT').textContent,'剩余 25 PT');
  changeBudget({value:'250'});assert.equal(s.grid[special],fee);assert.equal($('remainingPT').textContent,'超出 25 PT');
  discard(fee);assert.equal(copies(93202).length,1);
@@ -380,7 +420,10 @@ try{
  setCharge(true);
  $('pickerList').ondragstart({target:{closest:()=>({dataset:{add:'92101'}})},dataTransfer:dt});
  $('pickerStock').ondrop({preventDefault:noop});
- drawStock();assert.deepEqual(visibleOrder('stockList'),[93302,92301,193202,93202,92101]);
+ drawStock();assert.deepEqual(visibleOrder('stockList'),[92101]);
+ assert.equal($('stockHeading').textContent,'当前商店');
+ assert.equal($('pickerHeading').textContent,'添加商品卡');
+ assert.equal($('addStockLabel').textContent,'添加库存卡');
  const tiles=Array.from({length:5},(_,i)=>({
   getBoundingClientRect:()=>({left:i%3*100,right:i%3*100+90,top:Math.floor(i/3)*100,bottom:Math.floor(i/3)*100+90}),
   setAttribute(k,v){this.gap=v},removeAttribute(){delete this.gap}
@@ -396,8 +439,11 @@ try{
  const dropEvent={preventDefault:noop,clientX:95,clientY:20,dataTransfer:dt};
  $('pickerStock').ondragover(dropEvent);assert.equal(tiles[1].gap,'before');
  $('pickerStock').ondrop(dropEvent);assert.equal(tiles[1].gap,undefined);
- assert.deepEqual(visibleOrder('stockList'),[93302,192301,92301,193202,93202,92101]);
- assert.deepEqual(visibleOrder('catalog'),[93302,192301,92301,193202,93202,92101]);
+ assert.deepEqual(visibleOrder('stockList'),[93302,192301,92301,193202,93202]);
+ assert.equal($('stockHeading').textContent,'当前库存');
+ assert.equal($('pickerHeading').textContent,'添加库存卡');
+ assert.deepEqual(visibleOrder('catalog'),[93302,192301,92301,193202,93202]);
+ assert.deepEqual(visibleOrder('goods'),[92101]);
  for(const mode of [0,1,2,3]){
   const legacy=JSON.parse(JSON.stringify(s));
   legacy.shop={mode,offers:{193302:2,193301:1},levels:{193302:7},pt:2400,free:{1:true}};

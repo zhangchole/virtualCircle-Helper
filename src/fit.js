@@ -43,7 +43,7 @@ function fitProfile(s,k){
  const role=style?.role||'',attr=style?.attr||'',slot=style?.slot||'';
  const tank=role.includes('承伤'),damage=/输出|伤害|斩杀/.test(role);
  const front=s.n===1||slot==='1号位'?1:slot&&!slot.includes('1')?0.15:0.6;
- const noDodge=!!style&&name==='永雏塔菲';
+ const noDodge=zeroDodge(s,name);
  const preferred=fitTags.map((tag,t)=>t>0&&attr.includes(tag));
  const weight=preferred.map((yes,t)=>noDodge&&t===2?0:yes?2.4:preferred.some(Boolean) ? 0.5:1);
  const extras={'驻场加成':front,'连携加成':s.n===1?0:1-front*.85,'同接减伤':front*1.3,
@@ -92,7 +92,11 @@ function makeFitModel(s,board,logic){
  const rates=profiles.map((_,k)=>dutyRates(s,k));
  return function(g,pos,tiles,masks,total,audience,traits,detail){
   for(let k=0;k<pos.length;k++)linked[k].length=0;
-  for(const i of tiles)for(let k=0;k<pos.length;k++)if(masks[i]&(1<<k))linked[k].push(g[i]);
+  let deadDodge=0;
+  for(const i of tiles)for(let k=0;k<pos.length;k++)if(masks[i]&(1<<k)){
+   linked[k].push(g[i]);
+   if(profiles[k].noDodge&&masks[i]===(1<<k)&&effects[g[i]][k].t===2)deadDodge++
+  }
   const result=detail?[]:null;
   let sum=0;
   boost.fill(0);potential.fill(0);
@@ -123,7 +127,7 @@ function makeFitModel(s,board,logic){
    const boardMod=boardEffects(board,pos,k,total);
    extra+=(boardMod['驻场加成']||0)*p.extras['驻场加成']+(boardMod['连携加成']||0)*p.extras['连携加成'];
    sum+=points+extra;
-   if(detail)result.push({totals,name:p.name,style:p.style?.name,known:p.known,atk,hp,
+   if(detail)result.push({totals,name:p.name,style:p.style?.name,deadDodge:p.noDodge?deadDodge:0,known:p.known,atk,hp,
     focus:fitTags.slice(1).filter((_,j)=>p.preferred[j+1]),links:linked[k].length,
     hits:count.reduce((sum,n,t)=>sum+(p.preferred[t]?n:0),0),
     gain:fitTags.slice(1).map((name,j)=>({name,v:count[j+1]*total,preferred:p.preferred[j+1],ignored:p.noDodge&&j===1})).filter(x=>x.v),
@@ -140,7 +144,9 @@ function makeFitModel(s,board,logic){
    traitPoints+=(traitValues[id]+affinity[id])*relevance
   }
   // A percentage-like utility scale for search, not a prediction of win probability.
-  const utility=sum/Math.max(1,pos.length)+traitPoints+12*Math.log1p(audience/1500);
+  // Heuristic opportunity cost for a dodge slot that benefits no adjacent recipient.
+  // Keep the card's real attack, HP, star and team effects intact.
+  const utility=-10*deadDodge+sum/Math.max(1,pos.length)+traitPoints+12*Math.log1p(audience/1500);
   return {utility,result}
  }
 }

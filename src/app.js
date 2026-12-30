@@ -48,7 +48,7 @@ function startBoard(state,id,budget=0){
  state.pos=roleSets(state,false)[0]||[];
  return state
 }
-let s=startBoard({grid:cells.map(()=>0),deep:'3',objective:'fit',pick:{},roles:[],members:{},n:0},13001),cardFilter=0,action='move',selected=-1,worker=null,historyStack=[],stats,toastTimer,pending=0;
+let s=startBoard({shop:{unset:true,only:true,budgeted:false,offers:{},pt:null},grid:cells.map(()=>0),deep:'3',objective:'fit',pick:{},roles:[],members:{},n:0},13001),cardFilter=0,action='move',selected=-1,worker=null,historyStack=[],stats,toastTimer,pending=0;
 const key='virtualring.box.v1',teamLimit=4;
 function check(x){
  const num=(n,max)=>Number.isInteger(n)&&n>=0&&n<=max;
@@ -66,7 +66,7 @@ function check(x){
    if(!num(x.pick[uid],9)||!x.pick[uid])throw Error();
    offers[uid]=true
   }
-  x.shop={budgeted,offers,pt,prices}
+  x.shop={unset:!budgeted&&x.shop.unset===true,budgeted,offers,pt,prices,only:!budgeted&&x.shop.only===true,sell:budgeted&&x.shop.sell===true}
  }
  const ids=x.grid.filter(Boolean);
  if(new Set(ids).size!==ids.length||!x.grid.every((v,i)=>v===0||Number.isInteger(v)&&x.pick[v]&&x.open[i]&&!x.pos.flatMap(sq).includes(i)))throw Error();
@@ -345,6 +345,8 @@ function advancedOptions(){
   <p>保留已加锁的角色和心得卡，以及放置和连通所需的格子。</p>
   <label class="budgetSwitch"><input type="checkbox" ${resetPrefs.required?'checked':''} onchange="setResetPref('required',this.checked)">保留必开格子</label>
   <p>重置后保留选中的目标格。下次自动排布时仍须开到这些格子，所需格数计入开格额度。</p>
+  <h4>商店规划</h4><label class="budgetSwitch"><input type="checkbox" ${s.shop?.sell?'checked':''} ${s.shop?.budgeted?'':'disabled'} onchange="setSelling(this.checked)">允许出售未上场的库存卡</label>
+  <p>请先选择「商店规划」，切换到其他模式自动关闭。每张回收 30 PT，不限等级。预算不足时优先建议出售低等级卡，仅生成清单，不删除库存。</p>
   <h4>拖动操作</h4>`+'<label class="budgetSwitch"><input type="checkbox" '+(dragUnlock?'checked':'')+' onchange="setDragUnlock(this.checked)">拖动心得卡开格</label>'+
   '<p><b>有剩余格数</b>　把备选栏或棋盘上的卡拖到粉框格，消耗 1 格并放卡，原格保持解锁。</p>'+
   '<p><b>剩余为 0</b>　只能移动棋盘上的卡。先收回原格，再开相邻的新格，不增加已开格数。初始格、固定格和收回后导致其他格断开的格子不能收回。</p>'+
@@ -375,15 +377,15 @@ function fitSummary(team){
  return '<details><summary>角色收益 · '+hits+' 处属性匹配 · '+traits.size+' 种推荐特性</summary>'+
  team.map(p=>{
   const unavailable=p.focus.length&&!Object.keys(s.pick).some(uid=>p.focus.includes(tags[cards[baseId(uid)].tag]));
-  const gain=p.gain.map(x=>x.name+' +'+x.v+(x.ignored?'（风格无效）':x.preferred?'（推荐）':'')).join('、');
+  const gain=p.gain.map(x=>x.ignored?x.name+' +0（风格强制为 0）':x.name+' +'+x.v+(x.preferred?'（推荐）':'')).join('、');
   return '<p><b>'+esc(p.name)+' · '+(p.style||'未选风格')+'</b>　贴身 '+p.links+' 张<br>贴身攻击 +'+(+p.atk.toFixed(2))+'% · 抗压 +'+(+p.hp.toFixed(2))+'%'+
    (p.known?'<br>排布后攻击 '+p.totals.attack+' · 抗压 '+p.totals.hp:'')+
-   (gain?'<br>'+gain:'')+(unavailable?'<br>当前卡池没有'+p.focus.join('或')+'卡，无法提供对应贴身加成。':'')+(p.traits.length?'<br>适配的队伍特性：'+p.traits.map(id=>cards[id].name).join('、'):'')+'</p>'
+   (gain?'<br>'+gain:'')+(p.deadDodge?'<br>有 '+p.deadDodge+' 张闪避卡只贴着塔菲，已降低排布评分。':'')+(unavailable?'<br>当前卡池没有'+p.focus.join('或')+'卡，无法提供对应贴身加成。':'')+(p.traits.length?'<br>适配的队伍特性：'+p.traits.map(id=>cards[id].name).join('、'):'')+'</p>'
  }).join('')+'<p>攻击和抗压已计入芯盒与担当，战斗特性只参与评分。触发型特性参考全队相关属性，未计对手压制或策略胜利强化。'+
  (team.some(p=>!p.known)?'未填战斗属性的角色仅在评分时参考攻击 100、抗压 1500、对抗各 100。':'')+'</p></details>'
 }
 function draw(keepInput=false){
- shopBill();
+ shopBill();if(unitsOpen)drawUnits();
  hideTip();
  $('board').classList.toggle('moving',action==='move');
  stats=makeScorer(s)(s.grid,s.pos,true);
@@ -470,7 +472,7 @@ function toggleGuard(){
 }
 // Check the full proposed board, including any displaced cards, before saving undo.
 function manualChecks(grid){
- const over=s.shop?.budgeted&&layoutCost(s,grid)>Math.max(s.shop.pt,layoutCost(s,s.grid));
+ const over=s.shop?.budgeted&&budgetGap(s,grid)>Math.max(0,budgetGap(s,s.grid));
  const missing=(s.must||[]).filter(id=>!meetsTraits({...s,must:[id]},grid));
  // An incomplete board must still be buildable one card at a time.
  const violated=missing.filter(id=>grid.some((uid,i)=>uid!==s.grid[i]&&
@@ -574,14 +576,15 @@ function boardMove(from,i){
 }
 // Compare physical copies, not cells: identical names can have different levels.
 function dragPreview(d){
- const key=d.dropNode?'reserve/'+d.swapUid:d.ok&&d.to!==d.from?'board/'+d.to:'';
+ const key=d.unitChange?(d.plan?'unit/'+d.to:''):d.dropNode?'reserve/'+d.swapUid:d.ok&&d.to!==d.from?'board/'+d.to:'';
  if(key===d.previewKey)return;
  d.previewKey=key;d.blocked=false;
  d.overlay.innerHTML='';d.delta.textContent='';d.totalDelta.remove();
  d.ghost.classList.remove('previewing');
- if(!key||!valid(s))return;
+ if(!key||!valid(s)&&!d.plan)return;
  let move;
- if(d.dropNode||d.from<0){
+ if(d.plan)move=d.plan;
+ else if(d.dropNode||d.from<0){
   const grid=s.grid.slice();
   if(d.dropNode)grid[d.from]=d.swapUid;
   else grid[d.to]=d.uid;
@@ -595,7 +598,7 @@ function dragPreview(d){
   d.delta.textContent=over?'超预算':'特性受限';
   return
  }
- const next=d.scorer(move.grid,move.pos,true);
+ const next=(d.plan?makeScorer(d.plan):d.scorer)(move.grid,move.pos,true);
  const sign=v=>v>0?'+'+v:String(v);
  const tone=v=>v>0?'gain':v<0?'loss':'even';
  const diff=next.total-stats.total;
@@ -623,6 +626,8 @@ function dragPreview(d){
 let gesture=null,ignoreClick=false;
 function cancelGesture(){
  if(!gesture)return;
+ if(gesture.atlas)clearStockGap();
+ $('unitReturn').classList.remove('retiring');
  for(const tile of gesture.exchangeTiles||[])tile.classList.remove('exchangeTarget');
  gesture.dropNode?.classList.remove('reserveDrop');
  if(gesture.help!==undefined)$('cardHelp').textContent=gesture.help;
@@ -649,14 +654,17 @@ function placeReserve(uid,to){
 }
 function startGesture(e){
  if(marking||e.button!==0||!e.isPrimary||gesture)return;
- const node=e.target.closest('[data-grip],.tile.filled,.tile.role');
- if(!node||action!=='move'&&!node.dataset.grip)return;
+ const node=e.target.closest('[data-grip],[data-atlas],[data-unit],.tile.filled,.tile.role');
+ if(!node||requiredDraft||action!=='move'&&node.dataset.i!=null)return;
  stop();
- const uid=Number(node.dataset.grip||0),from=uid?s.grid.indexOf(uid):+node.dataset.i;
+ const atlas=+node.dataset.atlas||0,unit=node.dataset.unit!=null?teamNames()[+node.dataset.unit]:null;
+ let uid=Number(node.dataset.grip||atlas);
+ if(atlas)while(s.pick[uid]||s.shop?.offers[uid])uid+=100000;
+ const from=unit?(s.pos[s.roles.findIndex(r=>r[0]===unit)]??-1):uid?s.grid.indexOf(uid):+node.dataset.i;
  if(s.pins.includes(from)||Object.values(s.rolePins).includes(from))return;
- const rect=node.getBoundingClientRect(),role=node.classList.contains('role');
- gesture={node,uid,from,role,pointer:e.pointerId,x:e.clientX,y:e.clientY,
-  dx:uid ? 0.5 : (e.clientX-rect.left)/rect.width,dy:uid ? 0.5 : (e.clientY-rect.top)/rect.height};
+ const rect=node.getBoundingClientRect(),role=!!unit||node.classList.contains('role');
+ gesture={node,uid,from,role,atlas,unit,pointer:e.pointerId,x:e.clientX,y:e.clientY,
+  dx:uid||unit ? 0.5 : (e.clientX-rect.left)/rect.width,dy:uid||unit ? 0.5 : (e.clientY-rect.top)/rect.height};
  node.setPointerCapture(e.pointerId)
 }
 function dragMove(e){
@@ -668,7 +676,11 @@ function dragMove(e){
  const step=(rect.width+gap)/6,w=step*(d.role?2:1)-gap;
  if(!d.ghost){
   hideTip();
-  d.scorer=makeScorer(s);
+  if(d.from>=0&&!d.unit)rightView(d.role);
+  if(d.from>=0&&!d.uid&&sideOffers(s.grid[d.from])&&!marketOpen)leftView(true);
+  if(d.atlas)rightView(false);
+  if(d.atlas)d.added={pick:{...s.pick,[d.uid]:atlasLevels[d.atlas]||1}};
+  d.scorer=makeScorer(d.added?{...s,...d.added}:s);
   d.totalDelta=document.createElement('b');
   d.delta=document.createElement('b');
   d.delta.style.left=w/2+'px';
@@ -681,10 +693,14 @@ function dragMove(e){
   d.node.classList.add('lifted');document.body.classList.add('dragging');
   d.ghost=document.createElement('div');d.ghost.className='floatPiece';d.ghost.style.width=rect.width+'px';
   let clone=d.node.cloneNode(true);
+  if(d.unit){
+   clone=document.createElement('div');clone.className='tile role';clone.style.cssText='--hi:#8365ee;--lo:#5033a3';
+   clone.innerHTML=roleArt(d.unit,0)+'<strong>'+esc(d.unit)+'</strong>'
+  }
   if(d.uid){
    const card=cards[baseId(d.uid)];
    clone=document.createElement('div');clone.className='tile filled';clone.style.cssText=color(card);
-   clone.innerHTML=cardIcon(d.uid)+'<span class="title">'+card.name+'</span><div class="dragLevel">等级 '+s.pick[d.uid]+'</div>'
+   clone.innerHTML=cardIcon(d.uid)+'<span class="title">'+card.name+'</span><div class="dragLevel">等级 '+(d.added?.pick||s.pick)[d.uid]+'</div>'
   }
   clone.classList.remove('lifted','sel');clone.style.width=clone.style.height=w+'px';
   d.ghost.append(clone,d.delta);document.body.append(d.ghost);
@@ -706,8 +722,8 @@ function dragMove(e){
  const under=document.elementFromPoint(e.clientX,e.clientY);
  const hit=under?.closest('.tile.role');
  if(!d.role&&d.from>=0){
-  const area=under?.closest('#cardHelp')||under?.closest('#catalog');
-  const copy=area&&under.closest('[data-copy]');
+  const area=under?.closest('#cardHelp')||under?.closest('#catalog')||(sideOffers(s.grid[d.from])?under?.closest('#goods'):null);
+  const copy=area&&area!==$('goods')&&under.closest('[data-copy]');
   const drop=copy||area;
   if(drop!==d.dropNode){
    d.dropNode?.classList.remove('reserveDrop');
@@ -715,16 +731,40 @@ function dragMove(e){
   }
   d.swapUid=copy?Number(copy.dataset.copy):0
  }
+ if(d.atlas){
+  clearStockGap();d.insert=undefined;
+  if(under?.closest('#stockPane')){
+   const gap=stockGap(e.clientX,e.clientY,'catalog');
+   const order=stockOrder();
+   d.insert=gap?order.indexOf(+gap.node.dataset.copy)+Number(gap.side==='after'):null;
+   if(gap){gapMarker=gap.node;gapMarker.setAttribute('data-gap',gap.side)}
+  }
+ }
  if(d.role&&hit&&+hit.dataset.i!==d.from){col=+hit.dataset.i%6;row=Math.floor(+hit.dataset.i/6)}
  const inside=e.clientX>=rect.left&&e.clientX<rect.right&&e.clientY>=rect.top&&e.clientY<rect.bottom;
  const max=d.role?4:5;
  if(inside){col=Math.max(0,Math.min(max,col));row=Math.max(0,Math.min(max,row))}
  d.to=inside?row*6+col:-1;
+ d.retire=!!(d.role&&!d.unit&&d.from>=0&&under?.closest('#unitsPane'));
+ $('unitReturn').classList.toggle('retiring',d.retire);
+ d.unitChange=d.retire||!!d.unit&&d.from<0;
+ d.plan=d.unitChange&&(d.retire||inside&&(hit||!s.pos.includes(d.to)))?unitPlan(d.unit||s.roles[s.pos.indexOf(d.from)][0],d.to,d.retire):null;
+ // A 2×2 piece can straddle four possible anchors under the pointer.
+ if(inside&&d.unitChange&&!hit&&!d.plan){
+  const x=(e.clientX-rect.left+gap/2)/step,y=(e.clientY-rect.top+gap/2)/step;
+  const candidates=cells.filter(i=>i%6<5&&i<30&&Math.abs(i%6+1-x)<=1&&Math.abs((i/6|0)+1-y)<=1);
+  const distance=i=>(i%6+1-x)**2+((i/6|0)+1-y)**2;
+  for(const i of candidates.sort((a,b)=>distance(a)-distance(b))){
+   if(s.pos.includes(i))continue;
+   const plan=unitPlan(d.unit,i);
+   if(plan){d.plan=plan;d.to=i;col=i%6;row=i/6|0;break}
+  }
+ }
  d.unlock=null;
  if(inside&&dragUnlock&&!d.role&&!s.open[d.to]&&valid(s)){
   d.unlock=proposeUnlock(d.to,d.from)
  }
- d.ok=d.unlock?!d.unlock.error:inside&&canLand(d.from,d.to)&&(d.from>=0||valid(s));
+ d.ok=d.unitChange?!!d.plan:d.unlock?!d.unlock.error:inside&&canLand(d.from,d.to)&&(d.from>=0||valid(s));
  d.mark.hidden=!inside;
  Object.assign(d.overlay.style,{left:rect.left+'px',top:rect.top+'px',width:rect.width+'px',height:rect.height+'px',gap:gap+'px'});
  dragPreview(d);
@@ -738,6 +778,15 @@ function finishGesture(e){
  if(!d.ghost){cancelGesture();return}
  dragMove(e);cancelGesture();
  ignoreClick=true;setTimeout(()=>ignoreClick=false,0);
+ if(d.atlas&&d.insert!==undefined)return takeAtlas(d.atlas,d.insert);
+ if(d.unitChange){
+  if(!d.plan&&d.to>=0){
+   if(s.pos.some((p,k)=>p===d.to&&pinnedRole(s,k)!=null))return toast('该角色已固定，请先解除固定位置');
+   if(s.n>=boards[s.board].max&&!s.roles.some(r=>r[0]===d.unit))return toast('上场人数已满，请拖到未固定的角色上换人')
+  }
+  if(d.retire||d.to>=0)applyUnit(d.plan);
+  return
+ }
  if(d.dropNode){
   if(!s.grid[d.from]||s.pins.includes(d.from))return;
   if(d.swapUid)return placeReserve(d.swapUid,d.from);
@@ -748,6 +797,10 @@ function finishGesture(e){
  if(d.unlock?.error)return toast(d.unlock.error);
  if(!d.ok)return toast(!s.open[d.to]&&!d.role&&!dragUnlock?'请先开格，或在「高级选项」开启拖动心得卡开格':'不能放在这里，请检查锁格、角色占位和固定位置');
  action='move';pending=0;
+ if(d.atlas){
+  const grid=s.grid.slice();grid[d.to]=d.uid;
+  return manualLayout(grid,s.pos,d.to,{...d.unlock,...d.added,stockOrder:[...stockOrder(),d.uid]})
+ }
  if(d.unlock){
   const grid=s.grid.slice();
   if(d.from<0){
@@ -764,7 +817,7 @@ function finishGesture(e){
  if(d.to!==d.from)clickCell(d.to);
  else draw()
 }
-for(const el of [$('board'),$('catalog')]){
+for(const el of [$('board'),$('catalog'),$('goods'),$('units')]){
  el.addEventListener('pointerdown',startGesture);
  el.addEventListener('dragstart',e=>e.preventDefault());
  el.addEventListener('lostpointercapture',e=>{if(e.pointerId===gesture?.pointer)cancelGesture()})
@@ -801,7 +854,7 @@ let marking=false;
 function chooseTraits(){
  if(!marking&&!Object.keys(s.pick).some(uid=>cards[baseId(uid)].battle))return toast('请先添加带战斗特性的心得卡');
  stop();pending=0;selected=-1;
- marking=!marking;
+ marking=!marking;if(marking&&s.shop?.budgeted)leftView(true);
  showPicks();draw()
 }
 function markTrait(id){
@@ -814,19 +867,19 @@ function markTrait(id){
 function boardBadge(uid){
  return s.must?.includes(baseId(uid))?'<span class="boardMust" aria-label="必激活">必</span>':''
 }
-function levelSelect(uid,id=baseId(uid)){
+function levelSelect(uid,id=baseId(uid),atlas=false){
  const label=esc(uid?copyLabel(uid):cards[id].name);
- const lv=uid?s.pick[uid]||1:pickerLevels[id]||1;
- const change=uid?'setStars('+uid+',this.value)':'pickerLevels['+id+']=+this.value';
+ const lv=uid?s.pick[uid]||1:(atlas?atlasLevels:pickerLevels)[id]||1;
+ const change=uid?'setStars('+uid+',this.value)':(atlas?'atlasLevels':'pickerLevels')+'['+id+']=+this.value';
  return `<select title="心得卡等级" aria-label="${label}等级" onchange="${change}">${Array.from({length:9},(_,i)=>'<option value="'+(i+1)+'" '+(lv===i+1?'selected':'')+'>等级 '+(i+1)+'</option>').join('')}</select>`
 }
-function cardSquare(id,uid,inPicker=false){
+function cardSquare(id,uid,inPicker=false,atlas=false){
  const c=cards[id],at=uid?s.grid.indexOf(uid):-1,marked=!inPicker&&s.must?.includes(id);
  const name=uid?copyLabel(uid):c.name;
  const label=esc(name),title=esc(c.name+' · '+tags[c.tag]+' · '+ranks[c.rank]+'卡　'+c.desc+(c.battle?'　战斗特性：'+traitText(id):''));
  const face=cardIcon(id)+'<span class="faceName">'+c.name+'</span>';
  const badge=uid&&marked?'<span class="mustBadge">必</span>':'';
- const head='<span class="cardTop">'+badge+(s.shop?.offers[uid]?'<small class="priceTag">'+priceLabel(uid,s.shop)+'</small>':!uid&&charge?'<small class="priceTag">'+offerPrice(id,s.shop)+' PT'+'</small>':'')+'</span>';
+ const head='<span class="cardTop">'+badge+(s.shop?.offers[uid]?'<small class="priceTag">'+priceLabel(uid,s.shop)+'</small>':!uid&&!atlas&&charge?'<small class="priceTag">'+offerPrice(id,s.shop)+' PT'+'</small>':'')+'</span>';
  const wrap='<div class="squareCard'+(marked?' requiredCard':'')+(uid&&pending===uid?' readyCard':'')+'" style="'+color(c)+'" data-card="'+id+'"'+(uid?' data-copy="'+uid+'"':'')+'>';
  if(uid&&inPicker){
   const locked=at>=0&&s.pins.includes(at);
@@ -836,6 +889,7 @@ function cardSquare(id,uid,inPicker=false){
  if(uid&&marking){
   return wrap+`<button class="squareFace traitFace" aria-label="${label} 必激活" aria-pressed="${!!marked}" ${c.battle?'':'disabled'} title="${c.battle?esc(traitText(id)):'无战斗特性'}" onclick="markTrait(${id})">${head}${face}<span class="levelBar">${c.battle?'等级 '+s.pick[uid]+(at<0?'':' · '+xy(at)):'无特性'}</span></button></div>`
  }
+ if(atlas)return wrap+`<button class="squareFace grip" data-atlas="${id}" title="${title}" aria-label="添加${label}" onclick="takeAtlas(${id})">${head}${face}</button><div class="stockBar">${levelSelect(0,id,true)}</div></div>`;
  if(!uid){
   return wrap+`<button class="squareFace" draggable="true" data-add="${id}" title="${title}" aria-label="添加${label}" onclick="addToStock(${id})">${head}${face}</button>
    <div class="stockBar">${levelSelect(0,id)}</div></div>`
@@ -849,27 +903,140 @@ function stockOrder(){
  const kept=Array.isArray(s.stockOrder)?s.stockOrder.filter(uid=>all.delete(uid)):[];
  return [...kept,...all]
 }
+let marketOpen=false,unitsOpen=false,atlasType=0,atlasRank=0;
+const atlasLevels={};
+function leftView(open){
+ marketOpen=open;
+ $('market').hidden=!open;$('teamEditorPane').hidden=open;
+ $('teamTab').setAttribute('aria-pressed',String(!open));
+ $('marketTab').setAttribute('aria-pressed',String(open));
+ if(open)drawMarket()
+}
+function rightView(open){
+ if(open&&marking){marking=false;library();draw()}
+ unitsOpen=open;
+ $('unitsPane').hidden=!open;$('stockPane').hidden=open;
+ $('cardsTab').setAttribute('aria-pressed',String(!open));
+ $('unitsTab').setAttribute('aria-pressed',String(open));
+ if(open)drawUnits()
+}
+function drawUnits(){
+ const names=teamNames();
+ $('unitCount').textContent='队伍 '+names.length+' / 4 · 上场 '+s.n+' / '+boards[s.board].max;
+ $('units').innerHTML=names.map((name,k)=>{
+  const i=s.roles.findIndex(r=>r[0]===name),placed=s.pos[i]!=null,locked=s.rolePins[name]!=null;
+  const status=locked?'已固定':placed?'0'+(i+1)+' 上场':i>=0?'待摆放':'替补';
+  return `<div class="unitCard ${i>=0?'inTeam':''}">
+  <button class="unitPic role" data-unit="${k}" title="拖入 2×2 空位或替换角色" aria-label="${esc(name)} ${status}" ${locked?'disabled':''}>${roleArt(name,k%3)}<small>${status}</small></button>
+  <div><b>${esc(name)}</b><button onclick="toggleUnit(${k})" ${locked?'disabled':''}>${i<0?'上场':'下场'}</button></div></div>`
+ }).join('')||'<p class="stockEmpty">请先在左侧「阵容设置」中选择队员。</p>';
+}
+function toggleUnit(k){
+ const name=teamNames()[k];
+ if(s.rolePins[name]!=null)return toast('请先解除角色固定位置');
+ setStarter(k,{checked:s.bench.includes(name)})
+}
+function sideOffers(uid){return !!(s.shop?.budgeted&&s.shop.offers[uid])}
+function clearSide(paid){
+ if(!s.shop?.budgeted&&!s.shop?.only)return clearPool();
+ const ids=stockOrder().filter(uid=>!!s.shop.offers[uid]===paid);
+ if(!ids.length)return;
+ if(s.pins.some(i=>ids.includes(s.grid[i])))return pinWarning();
+ before();
+ s.grid=s.grid.map(uid=>ids.includes(uid)?0:uid);
+ for(const uid of ids){delete s.pick[uid];delete s.shop.offers[uid]}
+ s.must=(s.must||[]).filter(id=>copies(id).length);
+ marking=false;library();draw()
+}
+function drawMarket(){
+ const paid=!!s.shop?.budgeted;
+ $('marketTab').textContent=paid?'心得商店':'心得图鉴';
+ $('marketActions').hidden=!paid;$('atlasFilters').hidden=paid;
+ $('marketName').textContent=paid?'商品卡':'心得卡图鉴';
+ $('marketHint').textContent=paid?'拖入棋盘试购 · 拖回商店取消购买':'点击加入库存 · 可拖入棋盘或库存指定位置';
+ if(!paid){if(marketOpen)drawAtlas();else $('goods').innerHTML='';return}
+ const ids=stockOrder().filter(sideOffers);
+ $('marketCount').textContent=ids.length+' 张 · 已选购 '+ids.filter(uid=>s.grid.includes(uid)).length;
+ $('goods').innerHTML=ids.map(uid=>{
+  const id=baseId(uid),on=s.grid.includes(uid);
+  const badge=on?'已选购':copies(id).some(u=>!sideOffers(u))?'已有':'';
+  return '<div class="product'+(on?' chosen':'')+'">'+cardSquare(id,uid)+(badge?'<b>'+badge+'</b>':'')+'</div>'
+ }).join('')||'<p class="stockEmpty">识别完整商品卡或待购买卡，或点击「添加商品卡」。</p>'
+}
+function filterAtlas(type,rank){
+ atlasType=type;atlasRank=rank;drawAtlas();$('goods').scrollTop=0
+}
+function drawAtlas(){
+ const q=$('atlasSearch').value.trim();
+ $('atlasTypes').innerHTML=tags.map((t,i)=>`<button aria-pressed="${atlasType===i}" onclick="filterAtlas(${i},atlasRank)">${t}</button>`).join('');
+ $('atlasRanks').innerHTML=[0,4,3,2,1].map(i=>`<button aria-pressed="${atlasRank===i}" onclick="filterAtlas(atlasType,${i})">${i?ranks[i]+'色':'全部'}</button>`).join('');
+ const ids=Object.keys(cards).map(Number).filter(id=>{
+  const c=cards[id];return (!atlasType||atlasType===c.tag)&&(!atlasRank||atlasRank===c.rank)&&c.name.includes(q)
+ }).sort((a,b)=>cards[b].rank-cards[a].rank||a-b);
+ $('marketCount').textContent=ids.length+' 种';
+ $('goods').innerHTML=ids.map(id=>cardSquare(id,0,false,true)).join('')||'<p class="stockEmpty">没有匹配的心得卡</p>'
+}
+function takeAtlas(id,index=null){
+ if(s.shop?.budgeted||marking)return toast('请先退出商店规划或必激活选择');
+ rightView(false);pick(id,atlasLevels[id]||1,false,index)
+}
+// Build a candidate without changing team order, members or the live board.
+function unitPlan(name,to,retire=false){
+ const names=teamNames(),old=s.roles.map(r=>r[0]),i=old.indexOf(name);
+ if(!names.includes(name)||s.rolePins[name]!=null)return null;
+ const at=s.pos.indexOf(to),places=new Map(old.map((n,k)=>[n,s.pos[k]]));
+ if(retire){
+  if(i<0)return null;
+  places.delete(name)
+ }else{
+  if(to<0||to%6===5||to>=30)return null;
+  if(at>=0&&at!==i){
+   if(pinnedRole(s,at)!=null)return null;
+   if(i>=0&&s.pos[i]!=null)places.set(old[at],s.pos[i]);
+   else places.delete(old[at])
+  }
+  places.set(name,to)
+ }
+ if(places.size>boards[s.board].max)return null;
+ const active=names.filter(n=>places.has(n)).sort((a,b)=>Number(places.get(a)==null)-Number(places.get(b)==null));
+ const pos=active.map(n=>places.get(n)).filter(p=>p!=null);
+ const next={...s,teamOrder:names,bench:names.filter(n=>!places.has(n)),pos,fixed:false,
+  roles:active.map(n=>[n,...[0,1,2].map(j=>s.members[n]?.actual?.[j]??0)]),n:active.length};
+ if(!valid({...next,n:pos.length},pos)||pos.flatMap(sq).some(j=>s.grid[j]))return null;
+ return next
+}
+function applyUnit(next){
+ if(!next)return toast('请检查 2×2 空位、固定位置和上场人数，也可拖到未固定角色上替换');
+ before();s=next;action='move';render()
+}
+
 function library(){
  if(marking&&!Object.keys(s.pick).some(uid=>cards[baseId(uid)].battle))marking=false;
+ drawMarket();
  const order=s.stockOrder=stockOrder();
- const active=order;
+ const active=order.filter(uid=>!sideOffers(uid)&&!(s.shop?.only&&s.shop.offers[uid]));
+ $('addStockLabel').textContent=s.shop?.budgeted?'添加库存卡':'添加心得卡';
  $('selected').textContent=new Set(active.map(baseId)).size+' 种 · '+active.length+' 张';
- const remaining=Object.keys(s.pick).length-s.grid.filter(Boolean).length;
- $('reserveLabel').innerHTML=marking?'<b>全部可选卡</b>':'<b>备选 '+remaining+'</b><span>已上场 '+s.grid.filter(Boolean).length+'</span>';
+ const remaining=active.filter(uid=>!s.grid.includes(uid)).length;
+ $('reserveLabel').innerHTML=marking?'<b>全部可选卡</b>':'<b>备选 '+remaining+'</b><span>已上场 '+(active.length-remaining)+'</span>';
  $('cardHelp').textContent=marking?'点卡切换必激活 · 同名任选一张生效':'拖入棋盘上场或换卡 · 拖回库存撤下';
  const catalog=$('catalog'),scroll=catalog.scrollTop;
  const html=active.filter(uid=>marking||!s.grid.includes(uid)).map(uid=>cardSquare(baseId(uid),uid)).join('');
- catalog.innerHTML=(html||'<p class="stockEmpty">'+(active.length?'全部心得卡已上场':'点击上方「添加心得卡」或识别截图')+'</p>');
+ catalog.innerHTML=(html||'<p class="stockEmpty">'+(active.length?'全部心得卡已上场':'点击上方「'+$('addStockLabel').textContent+'」或识别截图')+'</p>');
  catalog.scrollTop=scroll
 }
 let charge=false,qualityFilter=0,pickerLevels={},dragCard=0;
-function browseCards(){
+function browseCards(paid=false){
  stop();pending=0;cardFilter=0;
  qualityFilter=0;$('search').value='';
- pickerLevels={};setCharge(false);$('picker').showModal();$('pickerList').scrollTop=0
+ pickerLevels={};setCharge(paid);$('picker').showModal();$('pickerList').scrollTop=0
 }
 function setCharge(paid){
  charge=paid;
+ $('pickerHeading').textContent=paid?'添加商品卡':s.shop?.budgeted?'添加库存卡':'添加心得卡';
+ $('stockHeading').textContent=paid?'当前商店':'当前库存';
+ $('pickerStock').setAttribute('aria-label',paid?'商品卡放置区':'库存卡放置区');
+ $('stockList').scrollTop=0;
  $('charge').querySelectorAll('button').forEach((el,i)=>{
   el.classList.toggle('on',i===+paid);el.setAttribute('aria-pressed',String(i===+paid))
  });
@@ -891,7 +1058,7 @@ function editPrice(rank,el){
   updatePricing(s.shop?.pt??null,prices);
   if(!rank)renderPrices();
   drawPicker();
-  if(s.shop.budgeted&&layoutCost(s,s.grid)>s.shop.pt)$('pickerHint').textContent='已更新单价，当前排布超出预算。';
+  if(s.shop.budgeted&&budgetGap(s,s.grid)>0)$('pickerHint').textContent='已更新单价，当前排布超出预算。';
  }catch(e){if(el)el.value=(s.shop?.prices||ptPrices)[rank];$('pickerHint').textContent=e.message}
 }
 function drawPicker(reset=false){
@@ -906,22 +1073,25 @@ function drawPicker(reset=false){
  list.scrollTop=reset?0:scroll;
  drawStock()
 }
+function pickerCopies(){
+ return stockOrder().filter(uid=>!!s.shop?.offers[uid]===charge)
+}
 function drawStock(added=0,append=true){
- const ids=stockOrder();
+ const ids=pickerCopies();
  const list=$('stockList'),scroll=list.scrollTop,left=list.scrollLeft;
- const paid=ids.filter(id=>cardCost(s,id)>0).length;
- $('pickerCount').textContent='免费 '+(ids.length-paid)+' · 收费 '+paid;
+ $('pickerCount').textContent=ids.length+' 张';
  list.innerHTML=ids.map(uid=>cardSquare(baseId(uid),uid,true)).join('')||'<p class="stockEmpty">点击左侧卡面<br>或拖到这里</p>';
  list.scrollTop=added&&append?list.scrollHeight:scroll;
  list.scrollLeft=added&&append?list.scrollWidth:left;
  if(added&&!append)list.querySelector('[data-copy="'+added+'"]')?.scrollIntoView?.({block:'nearest',inline:'nearest'});
  $('pickerHint').textContent=(added?'已添加 '+cards[baseId(added)].name+' · 等级 '+s.pick[added]+'　':'')+
-  (charge&&!s.shop?.budgeted?'商店规划已关闭，所有卡均免费参与。开启后按标价计算。':'点击追加到末尾，拖入库存可插到指定位置。')
+  (charge&&s.shop?.only?'仅库存卡模式下，商品卡暂存，不参与排布。':charge&&!s.shop?.budgeted?'全部免费模式下，商品卡免费参与。':'点击追加到末尾，拖到右侧可插入指定位置。')
 }
 function addToStock(id,index=null){
  if(!cards[id])return;
  const level=pickerLevels[id]||1;
- const uid=pick(id,level,charge,index);
+ const target=index==null?null:pickerCopies()[index];
+ const uid=pick(id,level,charge,target==null?null:stockOrder().indexOf(target));
  drawStock(uid,index===null)
 }
 $('quality').onclick=e=>{
@@ -938,8 +1108,8 @@ $('pickerList').ondragstart=e=>{
  e.dataTransfer.setData('text/plain',cards[dragCard].name)
 };
 // Select the nearest row, then the gap before or after the nearest card.
-function stockGap(x,y){
- const nodes=Array.from($('stockList').querySelectorAll('[data-copy]'));
+function stockGap(x,y,zone='stockList'){
+ const nodes=Array.from($(zone).querySelectorAll('[data-copy]'));
  if(!nodes.length||!Number.isFinite(x)||!Number.isFinite(y))return null;
  const rects=nodes.map(node=>node.getBoundingClientRect());
  let nearest=0,best=Infinity;
@@ -1035,7 +1205,7 @@ function layoutContext(state){
   return [row,member?.styleId,member?.base]
  });
  const sense=teamPerception(state);
- return {base,size,group:JSON.stringify([state.board,team,sense,state.pick,base.open.map(Number).join(''),size,...(state.shop?.budgeted?[state.shop]:[])])}
+ return {base,size,group:JSON.stringify([state.board,team,sense,state.pick,base.open.map(Number).join(''),size,...(state.shop?.budgeted||state.shop?.only?[state.shop]:[])])}
 }
 function layoutId(state){
  return JSON.stringify([state.pos,state.open.map(Number).join(''),state.grid.map(id=>id?[baseId(id),state.pick[id],...(state.shop?.budgeted?[state.shop.offers[id]||0]:[])]:0)])
@@ -1143,13 +1313,32 @@ function applyLayout(entry){
  if(!next)return toast('当前配置已变化，无法应用这个方案');
  before();s=next;action='move';render();$('progress').textContent='已应用历史方案 · 可撤销'
 }
+const appVersion='v0.1.0';
+const feedbackLinks='<a href="https://space.bilibili.com/110928358" target="_blank" rel="noopener noreferrer">B 站主页</a><a href="https://github.com/zhangchole/virtualCircle-Helper" target="_blank" rel="noopener noreferrer">GitHub 仓库</a><a href="https://github.com/zhangchole/virtualCircle-Helper/issues" target="_blank" rel="noopener noreferrer">提交 Issue</a>';
+const feedbackNote='<p class="feedbackNote">如果你的手动排布效果更好，欢迎从顶部「导入 / 导出」导出配置，连同手动排布截图通过 B 站私信或 GitHub Issue 发给我。每一次反馈都能帮助改进算法。</p><div class="contactLinks">'+feedbackLinks+'</div>';
+function planCards(){
+ return '<div id="startBudget" class="goalChoices planCards">'+[
+ ['stock','仅库存卡','只用已拥有的卡。商品卡暂存，左栏可切换至心得图鉴。'],
+ ['free','全部免费','库存卡和商品卡都参与，不限预算。左栏可切换至心得图鉴。'],
+ ['shop','商店规划','库存卡免费，商品卡按预算选购。左栏切换为心得商店，可在高级选项开启卖卡。']
+ ].map(([v,name,detail])=>'<label><input type="radio" name="plan" id="plan-'+v+'" value="'+v+'" '+(poolMode()===v?'checked':'')+' onchange="changePool(this.value)"><strong>'+name+'</strong><span>'+detail+'</span></label>').join('')+'</div>'
+}
+function askPool(){
+ modal('<section class="start-notice"><h3>请先选择规划模式</h3><p>在这里选择，之后也可在页面右上角「规划模式」切换。</p>'+planCards()+'<button class="primary" onclick="continuePlan()">继续排布</button></section>')
+}
+function continuePlan(){
+ if(!poolMode())return toast('请先选择一种规划模式');
+ $('dialog').close();run()
+}
 function showGuide(){
- modal(`<section class="usageGuide"><h3>公告与使用指南</h3>
- <h4>搜索建议 · 先试 3 秒，想深入再选 60 秒</h4>
+ modal(`<section class="usageGuide"><div class="guideHeading"><h3>公告与使用指南 <small class="appVersion">${appVersion}</small></h3><button onclick="showStart()">重新查看开局提示</button></div>
+ ${feedbackNote}<h4>搜索建议 · 先试 3 秒，想深入再选 60 秒</h4>
  <p>建议先用「快速 · 3 秒」。想多试几种摆法，可以保存满意的方案，再重置并多跑几次。也可以直接选「深入 · 60 秒」，尝试更大范围的局部重排。多次搜索可能得到相同结果。</p>
  <p>目前不优先推荐 15 秒和强制穷举。15 秒有时比快排多等一会儿，星数却没变。强制穷举适合验证小规模排布，组合多时可能耗时很久。想提前结束可点「停止搜索」，保留已找到的最佳方案。</p>
  <p>重置默认清除手动开格、固定位置和必开格子，可在「高级选项」中分别选择保留。遇到满意的排布，记得先在「历史方案」里保存。</p>
- <h4>截图导入 · 默认追加</h4><p>分批截图时选「追加库存」，每张都会加入。截图有重叠时可删除重复行，或选「补齐库存」。例如已有 2 张，截图有 3 张，追加后共 5 张，补齐后共 3 张。已拥有和未购买分开计数。</p>
+ <h4>两侧栏可以独立切换</h4><p>左侧「心得图鉴」点卡入库，也能直接拖入棋盘或库存。顶部可选「仅库存卡」「全部免费」或「商店规划」。高级选项可允许每张未上场库存卡换取 30 PT，清单仅供参考。选择「商店规划」后，商品卡集中在左侧「心得商店」，只有上场商品卡计费。把商品拖回商店可取消选购。</p>
+ <p>右侧「更换机体」显示已选队员。将替补拖到已解锁的 2×2 空位上场，或拖到角色上换人。棋盘上的角色可拖回机体栏下场。</p>
+ <h4>截图导入 · 默认追加</h4><p>分批截图时选「追加库存」，每张都会加入。截图有重叠时可删除重复行，或选「补齐库存」。例如已有 2 张，截图有 3 张，追加后共 5 张，补齐后共 3 张。库存卡和商品卡分开计数。</p>
  <h4>队伍与上场人员</h4><p>队伍最多 4 人（含替补）。点角色加入队伍，再点移除。上场名额满后，新队员自动成为替补。换人时先取消原队员的勾选，再勾选替补。</p>
  <h4>队伍感知</h4><p>PVE 和 PVP 都会合计上场与替补的感知。手填总和会覆盖自动值，清空即可恢复。芯盒逻辑只计算上场角色。</p>
  <h4>如何锁定角色或心得卡</h4><p>先选「固定位置」，再点棋盘上的角色或卡，看到锁定标记才生效。再次点击可解锁。「必开格子」只保证格子打开，不固定格子上的内容。</p></section>`)
@@ -1162,10 +1351,11 @@ function confirmNewRound(){
  <div class="snapActions"><button autofocus onclick="$('dialog').close()">取消</button><button id="startRound" onclick="startNewRound()">确认开始新一局</button></div>`)
 }
 function startNewRound(){
+ rememberSearch(null);
  senseConfirmed=false;
  stop();cancelGesture();hideTip();
  historyStack=[];selected=-1;pending=0;action='move';cardFilter=0;
- s=startBoard({grid:cells.map(()=>0),deep:s.deep,objective:s.objective,pick:{},roles:[],members:{},n:0},s.board);
+ s=startBoard({shop:{unset:true,only:true,budgeted:false,offers:{},pt:null},grid:cells.map(()=>0),deep:s.deep,objective:s.objective,pick:{},roles:[],members:{},n:0},s.board);
  archive=[];volatileArchive=false;
  try{localStorage.removeItem(archiveKey);localStorage.removeItem(key)}catch{volatileArchive=true}
  marking=false;qualityFilter=0;$('search').value='';$('progress').textContent='';
@@ -1276,6 +1466,7 @@ function confirmTeamSense(){
 function run(){
  if(requiredDraft)return;
  if(worker){if(worker.hasLayout)saveLayout();stop();return}
+ if(!poolMode())return askPool();
  if(!s.n)return toast('请先加入队员并勾选至少一名上场人员');
  const {open:origin,steps:previous,expand:extra}=planningBase(s),opened=origin.filter(Boolean).length;
  if(!Object.keys(s.pick).length&&!extra)return toast('请先在心得卡库里选择卡片');
@@ -1286,6 +1477,7 @@ function run(){
  if(!senseConfirmed&&!skipSense)return confirmTeamSense();
  marking=false;pending=0;showPicks();
  const initial=stats.total;before();action='move';draw();
+ rememberSearch({input:snapshot(),result:null});
  const w=worker=solverWorker();
  historyButton();
  $('go').textContent='■　停止搜索';$('progress').textContent='正在生成合法排布…';
@@ -1315,6 +1507,7 @@ function run(){
   }
   const changed=!!extra||s.grid.join()!=d.g.join()||s.pos.join()!=d.pos.join();
   s.grid=d.g;s.pos=d.pos;
+  if(changed||d.done||!w.hasLayout)rememberSearch({...trace,result:snapshot(),elapsed:d.elapsed,scored:d.n,complete:!!d.done});
   w.hasLayout=true;
   if(d.done){saveLayout(d.backup);stop()}
   if(changed||d.done){draw();library();}
@@ -1337,22 +1530,121 @@ function run(){
 }
 document.addEventListener('keydown',e=>{if(e.key==='Escape'){if(requiredDraft)return exitRequired();cancelGesture();pending=0;selected=-1;library();draw()}});
 bindPanel();
-render();
-modal(`<section class="start-notice">
+leftView(false);rightView(false);render();
+function showStart(){
+ modal(`<section class="start-notice">
  <h3>自动排布设置</h3>
  <section aria-labelledby="goalHeading">
   <h4 id="goalHeading"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1"/></svg>排布目标</h4>
   <div class="goalChoices">
    <label><input type="radio" name="goal" value="fit" ${s.objective==='fit'?'checked':''} onchange="chooseObjective(this.value)"><strong>角色收益优先</strong><span>优先匹配战斗风格、相邻属性加成和心得卡特性，总星数可能稍低。无法保证在给定时间内找到角色实际收益最大的排布，结果仅供参考。</span></label>
-   <label><input type="radio" name="goal" value="stars" ${s.objective==='stars'?'checked':''} onchange="chooseObjective(this.value)"><strong>总星数优先</strong><span>优先提高总星数，同星时比较特性种类和相邻关系，不考虑角色风格。无法保证在给定时间内找到实际总星数最高的排布，结果仅供参考。</span></label>
+   <label><input type="radio" name="goal" value="stars" ${s.objective==='stars'?'checked':''} onchange="chooseObjective(this.value)"><strong>总星数优先</strong><span>优先提高总星数，同星时优先避开塔菲两种塔风格旁的闪避卡，再比较特性种类和相邻关系。无法保证在给定时间内找到实际总星数最高的排布，结果仅供参考。</span></label>
   </div>
   <p>角色收益模式下，未选风格时均衡评分，未填属性时使用参考值。</p>
  </section>
  <section aria-labelledby="shopHeading">
-  <h4 id="shopHeading"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11v10h16V11M3 8l2-5h14l2 5v1a3 3 0 0 1-6 0 3 3 0 0 1-6 0 3 3 0 0 1-6 0zM9 21v-6h6v6"/></svg>商店规划<span class="trialFlag"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 2 21h20L12 3ZM12 10v4m0 3v.3"/></svg>测试中</span></h4>
-  <label class="startBudget"><span>启用商店规划</span><input type="checkbox" role="switch" id="startBudget" ${s.shop?.budgeted?'checked':''} onchange="toggleBudget(this.checked)" aria-describedby="budgetHelp"></label>
-  <p id="budgetHelp">关闭时，所有卡牌免费参与排布。开启后，未购买的卡牌按单价计费，请在右侧库存核对总预算和购买清单。</p>
+  <h4 id="shopHeading"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11v10h16V11M3 8l2-5h14l2 5v1a3 3 0 0 1-6 0 3 3 0 0 1-6 0 3 3 0 0 1-6 0zM9 21v-6h6v6"/></svg>规划模式<span class="trialFlag">商店规划测试中</span></h4>
+  ${planCards()}
  </section>
- <div class="startFooter">第一次使用？可在页面顶部查看「公告与指南」。找不到想要的功能时，试试「高级选项」。<br>设置自动保存，可随时修改。排布不模拟完整战斗，结果仅供参考。</div>
+ <div class="startFooter"><strong>限时搜索不能保证最优解</strong>。建议先跑 3 秒，保存满意的方案后重置再试，或用 60 秒深入搜索。15 秒和强制穷举不一定更好。详见「公告与指南」，更多功能请看「高级选项」。</div>
+ ${feedbackNote}
+ <label class="noticeSkip"><input type="checkbox" ${hideStart?'checked':''} onchange="setStartHidden(this.checked)">下次不再显示开局提示</label>
  <button class="primary" autofocus onclick="$('dialog').close()">开始使用</button>
 </section>`);
+}
+let hideStart=false;
+function setStartHidden(value){
+ hideStart=value;
+ try{localStorage.setItem('virtualring.hideStart',value?'1':'0')}catch{}
+}
+try{hideStart=localStorage.getItem('virtualring.hideStart')==='1'}catch{}
+if(!hideStart)showStart();
+
+const traceKey='virtualring.lastSearch.v1';
+let trace=null,importDraft=null;
+function rememberSearch(next){
+ trace=next;
+ try{if(next)localStorage.setItem(traceKey,JSON.stringify(next));else localStorage.removeItem(traceKey)}catch{}
+}
+function snapshot(){
+ return JSON.parse(JSON.stringify({state:s,options:{guard:guardEnabled,drag:dragUnlock,reset:{...resetPrefs}}}))
+}
+function exportData(){
+ return {format:'virtualCircle-Helper',version:1,appVersion,created:new Date().toISOString(),current:snapshot(),search:trace}
+}
+function downloadConfig(){
+ const blob=new Blob([JSON.stringify(exportData(),null,2)],{type:'application/json'});
+ const url=URL.createObjectURL(blob),a=document.createElement('a');
+ a.href=url;a.download='芯盒配置-'+appVersion+'-'+Date.now()+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),10000)
+}
+function validateFrame(frame){
+ const {state:x,options:o}=frame;
+ const require=ok=>{if(!ok)throw Error('配置内容不完整')};
+ const list=(a,test)=>Array.isArray(a)&&a.every(test);
+ const nat=n=>Number.isSafeInteger(n)&&n>=0;
+ const record=v=>v&&typeof v==='object'&&!Array.isArray(v);
+ require(record(x)&&record(x.members)&&record(x.rolePins)&&record(x.shop?.offers||{})&&['stars','fit'].includes(x.objective));
+ require([o.guard,o.drag,...Object.keys(resetPrefs).map(k=>o.reset[k])].every(v=>typeof v==='boolean'));
+ require(!x.shop||record(x.shop.offers)&&Object.keys(x.shop.offers).every(id=>Object.hasOwn(x.pick,id)));
+ check(x);
+ const names=x.roles.map(r=>r[0]).concat(x.bench||[]);
+ require(list(x.bench||[],n=>typeof n==='string')&&names.length<=teamLimit&&new Set(names).size===names.length&&names.every(n=>Object.hasOwn(x.members,n)));
+ require(list(x.teamOrder||[],n=>typeof n==='string'&&Object.hasOwn(roster,n)));
+ for(const [name,m] of Object.entries(x.members)){
+  require(Object.hasOwn(roster,name)&&record(m)&&(!m.styleId||memberStyle(name,m)));
+  require(m.actual==null||list(m.actual,v=>v==null||nat(v)&&v<=9999)&&m.actual.length===3);
+  require(m.base==null||list(m.base,v=>nat(v)&&v<=999999)&&m.base.length===8)
+ }
+ require(x.roles.every(([name,...a])=>a.every((v,i)=>v===(x.members[name].actual?.[i]??0))));
+ require([x.teamSense,x.otherSense].every(v=>v==null||nat(v)));
+ require(list(x.stockOrder||[],v=>nat(v))&&list(x.must||[],v=>nat(v)&&cards[v]?.battle&&Object.keys(x.pick).some(id=>baseId(id)===v)));
+ for(const a of [x.steps,x.planned||[],x.pins,x.requiredCells])require(list(a,i=>cells.includes(i))&&new Set(a).size===a.length);
+ require(x.pins.every(i=>x.grid[i])&&Object.entries(x.rolePins).every(([name,i])=>cells.includes(i)&&x.pos[x.roles.findIndex(r=>r[0]===name)]===i));
+ const route=unlockRoute(x.board,x.open,x.steps);
+ require(route.legal&&route.steps.join()===x.steps.join()&&(x.planned||[]).every(i=>x.steps.includes(i))&&nat(x.expand)&&x.expand+x.open.filter(Boolean).length<=36);
+ require(!x.shop?.only||!x.grid.some(id=>x.shop.offers[id]));
+ return frame
+}
+function readConfig(raw){
+ const data=JSON.parse(raw);
+ if(data.format!=='virtualCircle-Helper'||data.version!==1)throw Error();
+ validateFrame(data.current);
+ if(data.search){
+  validateFrame(data.search.input);
+  if(data.search.result)validateFrame(data.search.result)
+ }
+ return data
+}
+function configMenu(){
+ if(worker||requiredDraft)return toast('请先结束搜索或完成必开格子选择');
+ importDraft=null;
+ modal('<section class="usageGuide"><h3>导入 / 导出配置</h3><p>导出当前棋盘、角色属性、卡池、预算、固定位置、必选条件和高级选项。若本局运行过搜索，也会附带最近一次搜索的输入及可用结果。不会包含截图或浏览器历史。</p><button class="primary" onclick="downloadConfig()">导出配置文件</button><h4>从文件恢复</h4><input type="file" accept=".json,application/json" onchange="previewConfig(this.files[0])"><div id="configPreview" role="status"></div><p>导入会替换当前配置与高级选项，请先导出备份。限时重跑可能得到不同结果。</p>'+feedbackNote+'</section>')
+}
+async function previewConfig(file){
+ const target=$('configPreview');importDraft=null;target.textContent='';
+ if(!file)return;
+ try{
+  if(file.size>4000000)throw Error();
+  const data=readConfig(await file.text());
+  if(target!==$('configPreview'))return;
+  importDraft=data;
+  target.innerHTML='<p>配置来源版本：'+(typeof data.appVersion==='string'?esc(data.appVersion):'未记录')+'</p>'+[['current','当前棋盘'],['input','上次搜索前'],['result','上次搜索结果']].map(([key,label])=>{
+   const x=(key==='current'?data.current:data.search?.[key])?.state;
+   return x?'<button class="configRow" onclick="restoreConfig(\''+key+'\')"><strong>恢复'+label+'</strong><span>'+esc(boards[x.board].name)+' · '+x.n+' 人 · '+Object.keys(x.pick).length+' 张 · '+(x.objective==='stars'?'总星数':'角色收益')+'</span></button>':''
+  }).join('')
+ }catch{target.textContent='无法读取，请选择本工具导出的完整 JSON 配置文件。'}
+}
+function restoreConfig(which){
+ const frame=which==='current'?importDraft.current:importDraft.search[which];
+ const {state,options}=frame;
+ before();cancelGesture();hideTip();s=state;marking=false;action='move';senseConfirmed=false;
+ for(const k of Object.keys(resetPrefs))setResetPref(k,options.reset[k]);
+ guardEnabled=options.guard;dragUnlock=options.drag;
+ try{localStorage.setItem(guardKey,guardEnabled?'1':'0');localStorage.setItem(dragUnlockKey,dragUnlock?'1':'0')}catch{}
+ rememberSearch(importDraft.search?JSON.parse(JSON.stringify(importDraft.search)):null);
+ importDraft=null;$('dialog').close();leftView(!!s.shop?.budgeted);rightView(false);render();persist();toast('已恢复配置')
+}
+try{
+ const savedTrace=JSON.parse(localStorage.getItem(traceKey));
+ if(savedTrace){validateFrame(savedTrace.input);if(savedTrace.result)validateFrame(savedTrace.result);trace=savedTrace}
+}catch{}

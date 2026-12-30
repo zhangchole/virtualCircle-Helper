@@ -220,6 +220,10 @@ function spatialBound(s,sets,size,pins,costs,pt,ceiling,deadline,geometry=null){
 }
 function solve(s,report,checkOnly=false){
  const pins=s.pins||[],seed=cells.map(i=>pins.includes(i)?s.grid[i]:0);
+ if(s.shop?.only){
+  if(seed.some(id=>s.shop.offers[id]))return report({error:'固定的商品卡不能参与仅库存卡排布，请解除固定或切换模式。'});
+  s={...s,pick:Object.fromEntries(Object.entries(s.pick).filter(([id])=>!s.shop.offers[id]))}
+ }
  const original=s;
  if(s.planned?.length)s={...s,...planningBase(s)};
  const extra=s.expand||0,size=s.open.filter(Boolean).length+extra;
@@ -234,11 +238,13 @@ function solve(s,report,checkOnly=false){
  const sets=roleSets(extra?full:s).filter(pos=>!extra||locked.length+pos.flatMap(sq).filter(i=>!s.open[i]&&!locked.includes(i)).length<=extra);
  const pool=Object.keys(s.pick).map(Number).filter(id=>!seed.includes(id)),free=size-4*s.n-pins.length;
  if(!sets.length)return required.length?cellError('当前格数不能同时容纳所选格和角色的 2×2 位置，请增加格数或调整固定位置。'):report({error:'没有能容纳所有角色的 2×2 区域，请增加可解锁格数或减少上阵人数。'});
- const shopping=!!s.shop?.budgeted,limitPT=shopping?s.shop.pt:0;
- const costs=Object.fromEntries(Object.keys(s.pick).map(uid=>[uid,cardCost(s,uid)]));
- const pinnedCost=layoutCost(s,seed);
- if(shopping&&(!Number.isSafeInteger(limitPT)||limitPT<0))return report({error:'请先填写有效的 PT 总预算。'});
- if(pinnedCost>limitPT)return report({error:'固定卡需要 '+pinnedCost+' PT，超过预算。请解除固定或调整预算。'});
+ const shopping=!!s.shop?.budgeted,limitPT=shopping?s.shop.pt+30*salePool(s).length:0;
+ // Credit all inventory once, then charge back 30 PT for every retained copy.
+ const costOf=g=>g.reduce((sum,id)=>id?sum+costs[id]:sum,0);
+ const costs=Object.fromEntries(Object.keys(s.pick).map(uid=>[uid,shopping&&s.shop.sell&&!s.shop.offers[uid]?30:cardCost(s,uid)]));
+ const pinnedCost=costOf(seed);
+ if(shopping&&(!Number.isSafeInteger(s.shop.pt)||s.shop.pt<0||!Number.isSafeInteger(limitPT)||limitPT<0))return report({error:'请先填写有效的 PT 总预算。'});
+ if(pinnedCost>limitPT)return report({error:s.shop.sell?'卖出全部未固定库存卡后仍无法支付固定卡费用。':'固定卡需要 '+pinnedCost+' PT，超过预算。请解除固定或调整预算。'});
  const k=Math.min(free,pool.length);
  const slots=(pos,open)=>{const used=pos.flatMap(sq);return cells.filter(i=>open[i]&&!seed[i]&&!used.includes(i))};
  // A mandatory trait needs one physical copy.
@@ -257,7 +263,7 @@ function solve(s,report,checkOnly=false){
  const byCost=(a,b)=>costs[a]-costs[b];
  const affordable=pool.slice().sort(byCost);
  const minPT=missing.reduce((sum,id)=>sum+costs[affordable.find(uid=>baseId(uid)===id)],pinnedCost);
- if(minPT>limitPT)return fail('固定卡及必激活特性至少需要 '+minPT+' PT，当前预算 '+limitPT+' PT。');
+ if(minPT>limitPT)return fail(s.shop.sell?'即使出售其余库存卡，预算仍不足以满足固定卡和必激活特性。':'固定卡及必激活特性至少需要 '+minPT+' PT，当前预算 '+limitPT+' PT。');
  function needSeats(pos,open){
   const used=pos.flatMap(sq);
   const seats=cells.filter(i=>special[i]&&open[i]&&!used.includes(i)&&!seed[i]);
@@ -362,15 +368,16 @@ function solve(s,report,checkOnly=false){
    warming,restarts,branches,enumerated,repairs,skipped,pruned,stalled:(now-lastBest)/1000})
  }
  function trial(g,pos){
-  const cost=shopping?layoutCost(s,g):0;
+  const cost=shopping?costOf(g):0;
   if(cost>limitPT||constrained&&!meetsTraits(s,g)){
    if((++rejected&2047)===0)update();
    return -Infinity
   }
   const v=score(g,pos);
-  if(v>best||v===best&&cost<bestCost){
+  const purchase=s.shop?.sell&&v>=best?layoutCost(s,g):cost;
+  if(v>best||v===best&&purchase<bestCost){
    if(!stars||Math.floor(v/10000)>Math.floor(best/10000))lastBest=performance.now();
-   bestCost=cost;best=v;bg=g.slice();bp=pos.slice();bo=active
+   bestCost=purchase;best=v;bg=g.slice();bp=pos.slice();bo=active
   }
   if((++n&2047)===0)update();
   return v
@@ -388,7 +395,7 @@ function solve(s,report,checkOnly=false){
   for(const id of missing)g[seats.pop()]=affordable.find(uid=>baseId(uid)===id);
   const rest=pool.filter(uid=>!g.includes(uid));
   if(shopping)rest.sort(byCost).reverse();
-  for(const i of slots(witness.pos,active))if(!g[i]&&rest.length&&(!shopping||layoutCost(s,g)+costs[rest.at(-1)]<=limitPT))g[i]=rest.pop();
+  for(const i of slots(witness.pos,active))if(!g[i]&&rest.length&&(!shopping||costOf(g)+costs[rest.at(-1)]<=limitPT))g[i]=rest.pop();
   trial(g,witness.pos);
   then=-Infinity;update()
  }
@@ -604,11 +611,11 @@ function solve(s,report,checkOnly=false){
    }
    if(parent){
     const remove=mode===1?3+rand(4):rand(3);
-    for(const j of spots.slice(remove))if(!g[j]&&parent.g[j]&&!g.includes(parent.g[j])&&(!shopping||layoutCost(s,g)+costs[parent.g[j]]<=limitPT))g[j]=parent.g[j];
+    for(const j of spots.slice(remove))if(!g[j]&&parent.g[j]&&!g.includes(parent.g[j])&&(!shopping||costOf(g)+costs[parent.g[j]]<=limitPT))g[j]=parent.g[j];
    }
    let rest=order.filter(id=>!g.includes(id));
    if(shopping){
-    let left=limitPT-layoutCost(s,g);
+    let left=limitPT-costOf(g);
     for(const i of spots)if(!g[i]){
      const j=rest.findIndex(uid=>costs[uid]<=left);
      if(j<0)break;
@@ -705,6 +712,29 @@ function solve(s,report,checkOnly=false){
  }
  if(!bg&&constrained)return fail("未找到符合条件的布局。");
  if(!bg)return report({error:'没有符合开格顺序及固定位置的排布，请增加可解锁格数。'});
+ // A star ceiling proves only the primary score. Check local ties even after early exit.
+ if(stars&&s.roles.slice(0,s.n).some(([name])=>zeroDodge(s,name))){
+  active=bo;
+  for(let pass=0;pass<8;pass++){
+   const prior=best,g=bg,pos=bp,occupied=new Set(pos.flatMap(sq));
+   const tower=pos[s.roles.findIndex(([name])=>zeroDodge(s,name))];
+   for(let k=0;k<pos.length;k++)if(pos[k]!==tower){
+    const swapped=pos.map(p=>p===tower?pos[k]:p===pos[k]?tower:p);
+    if(valid({...s,open:bo},swapped))trial(g,swapped)
+   }
+   const slots=cells.filter(i=>bo[i]&&!occupied.has(i)&&!pins.includes(i));
+   for(const i of slots){
+    if(!g[i]||cards[baseId(g[i])].tag!==2||!areas[i][3].some(j=>sq(tower).includes(j)))continue;
+    for(const j of slots)if(i!==j){
+     const next=g.slice();next[i]=g[j];next[j]=g[i];trial(next,pos)
+    }
+    for(const uid of pool)if(!g.includes(uid)&&cards[baseId(uid)].tag!==2){
+     const next=g.slice();next[i]=uid;trial(next,pos)
+    }
+   }
+   if(best===prior)break
+  }
+ }
  update(true)
 }
 onmessage=e=>solve(e.data,d=>postMessage(d),e.data.checkOnly===true);

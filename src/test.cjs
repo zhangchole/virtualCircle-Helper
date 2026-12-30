@@ -1,10 +1,40 @@
 const fs=require('node:fs'),assert=require('node:assert/strict');
 const src=['data','attributes','panel','curves','fit','engine','solver'].map(f=>fs.readFileSync(__dirname+'/'+f+'.js','utf8')).join('\n');
-const test=Function('assert',src+'\nreturn {valid,makeScorer,solve,cards,boards,roleSets,cells,sq,canUnlock,unlockRoute,planningBase}') (assert);
+const test=Function('assert',src+'\nreturn {matchesInventory,valid,makeScorer,solve,cards,boards,roleSets,cells,sq,canUnlock,unlockRoute,planningBase}') (assert);
 const {valid,makeScorer,solve,cards,boards,roleSets,cells,sq,canUnlock,unlockRoute,planningBase}=test;
 function sample(board,pos,units,lv=1,logic=0,sense=0,will=0){
  let grid=cells.map(i=>units[i]||0);
  return {board,grid,open:cells.map(()=>true),roles:pos.map(()=>['R',logic,sense,will]),n:pos.length,pos,fixed:true,pick:Object.fromEntries(Object.values(units).map(id=>[id,lv])),deep:'3'}
+}
+for(const styleId of [1,2]){
+ const st=sample(14002,[0,4],{12:92201});
+ st.roles[0][0]='永雏塔菲';st.roles[1][0]='星瞳';st.members={'永雏塔菲':{styleId}};
+ st.objective='stars';st.fixed=false;
+ const evaluate=makeScorer(st),near=evaluate(st.grid,[0,4],true),away=evaluate(st.grid,[4,0],true);
+ assert.equal(near.total,away.total);assert(away.value>near.value);
+ assert.equal(Math.floor(near.value/10000),near.total);
+ assert(roleSets(st).some(([a,b])=>a===4&&b===0));
+ st.pins=[12];st.deep='all';st.open=cells.map(i=>[0,1,6,7,4,5,10,11,12].includes(i));
+ let answer;solve(st,d=>answer=d);assert.equal(answer.pos[0],4);
+ st.rolePins={'永雏塔菲':0};solve(st,d=>answer=d);assert.equal(answer.pos[0],0);
+ delete st.members['永雏塔菲'].styleId;
+ const neutral=makeScorer(st);assert.equal(neutral(st.grid,[0,4]),neutral(st.grid,[4,0]))
+}
+// PVE 村好剑, two starters and a 717 PT budget, user screenshot.
+{
+const s={board:12004,n:2,pos:[15,6],roles:[['永雏塔菲',417,256,413],['宣小纸',304,173,289]],members:{永雏塔菲:{styleId:1},宣小纸:{styleId:1}},teamSense:664,objective:'fit',shop:{budgeted:true,pt:717,offers:{}},pick:{},grid:cells.map(()=>0),open:cells.map(()=>false),deep:'3'};
+function add(id,paid,i){while(s.pick[id])id+=100000;s.pick[id]=1;if(paid)s.shop.offers[id]=true;if(i!=null)s.grid[i]=id}
+for(let [i,id] of Object.entries({9:92102,10:92102,14:92302,20:93201,23:92202,27:91101,28:91103}))add(id,[10,20,23,28].includes(+i),+i);
+for(let id of [91101,91201,91203,91303,91401])add(id,false);for(let id of [92402,91303,91401,92302,91303,91103,91302,91103])add(id,true);
+s.open=cells.map(i=>!!s.grid[i]||s.pos.flatMap(sq).includes(i));
+
+ const evaluate=makeScorer(s),original=evaluate(s.grid,s.pos,true);
+ assert.equal(original.total,64);assert.equal(original.fit[0].deadDodge,2);
+ const alt=s.grid.slice();alt[20]=91101;alt[23]=93201;alt[27]=191103;
+ assert(test.matchesInventory(s,alt));assert(evaluate(alt,s.pos)>original.value);
+ const shared=s.grid.slice();[shared[20],shared[14]]=[shared[14],shared[20]];
+ const result=evaluate(shared,s.pos,true);assert.equal(result.fit[0].deadDodge,1);
+ assert(result.fit[1].gain.some(x=>x.name==='闪避'&&!x.ignored));
 }
 function score(...args){const s=sample(...args);assert(valid(s));return makeScorer(s)(s.grid,s.pos,true)}
 assert.equal(score(13001,[0,3,24],{2:93205}).total,9+1+8+10)
@@ -558,7 +588,13 @@ console.log('Remote traits and inline PvP lineup 3 → 2 → 1 → 2 → 3 passe
  st.shop.prices[3]=280;st.shop.pt=280;end=run();assert(end.g.includes(193202));
  delete st.shop.prices;
  st.pins=[3];st.shop.pt=300;assert.match(run().error,/360 PT/);
- st.pins=[];delete st.pick[93202];st.grid[2]=0;
+ st.must=[];st.shop.sell=true;st.shop.pt=330;st.pick[93202]=5;
+ const sold=run();assert(sold.g,sold.error);assert(sold.g.includes(193202)&&!sold.g.includes(93202));assert(matchesInventory(st,sold.g));
+ assert(!matchesInventory(st,st.grid));st.shop.pt=329;assert(run().error);
+ st.shop={only:true,offers:{193202:true},budgeted:false,pt:330};assert(run().error);
+ st.pins=[];assert(!run().g.includes(193202));
+ st.shop={budgeted:true,offers:{193202:true},pt:300};
+ st.must=[93202];st.pins=[];delete st.pick[93202];st.grid[2]=0;
  assert.match(run().error,/至少需要 360 PT/);
  st.shop.pt=0;assert.match(run().error,/360 PT/);
  st.shop.budgeted=false;assert(run().g.includes(193202));

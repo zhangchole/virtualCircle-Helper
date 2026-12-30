@@ -5,12 +5,27 @@
 -->
 <head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>虚环 · 芯盒排布助手</title><style>/*CSS*/</style></head>
 <body>
-<header><div class="wrap top"><h1 class="brand"><svg width="37" height="37" viewBox="0 0 40 40"><path fill="#6538eb" d="M1 11 20 0l19 11-19 11zM1 16l16 9v14L1 30zM39 16l-16 9v14l16-9z"/><path fill="white" d="m12 11 8-5 8 5-8 5z"/></svg><div>虚环 <span>/</span> 芯盒排布助手</div></h1><button id="guide" aria-haspopup="dialog" onclick="showGuide()">公告与指南</button><button id="advanced" aria-haspopup="dialog" onclick="advancedOptions()">高级选项</button><button id="newRound" aria-haspopup="dialog" onclick="confirmNewRound()">新一局</button></div></header>
+<header><div class="wrap top"><h1 class="brand"><svg width="37" height="37" viewBox="0 0 40 40"><path fill="#6538eb" d="M1 11 20 0l19 11-19 11zM1 16l16 9v14L1 30zM39 16l-16 9v14l16-9z"/><path fill="white" d="m12 11 8-5 8 5-8 5z"/></svg><div>虚环 <span>/</span> 芯盒排布助手</div></h1><button id="guide" aria-haspopup="dialog" onclick="showGuide()">公告与指南</button><button id="advanced" aria-haspopup="dialog" onclick="advancedOptions()">高级选项</button><button onclick="configMenu()" aria-haspopup="dialog">导入 / 导出</button><div class="topShop"><label for="budgetToggle">规划模式：</label><select required id="budgetToggle" aria-label="规划模式" onchange="changePool(this.value)"><option value="" disabled>请选择</option><option value="stock">仅库存卡</option><option value="free">全部免费</option><option value="shop">商店规划</option></select><button id="topPT" hidden title="预计花费 / 总预算 · 点击查看商店" onclick="leftView(true)"></button></div><button id="newRound" aria-haspopup="dialog" onclick="confirmNewRound()">新一局</button></div></header>
 <main class="wrap">
 <div class="layout">
 <section class="left pane">
-<h2>阵容设置</h2>
-<div class="body">
+<div class="sideTabs"><button id="teamTab" onclick="leftView(false)">阵容设置</button><button id="marketTab" onclick="leftView(true)">心得图鉴</button></div>
+<div id="market" hidden>
+<div class="filters">
+<div class="stockSettings">
+<button class="scanAction" onclick="openScan()">识别截图</button></div>
+<div id="marketActions"><button class="primary" onclick="browseCards(true)">＋ 添加商品卡</button><button onclick="clearSide(true)">清空商品</button></div>
+<div id="shopBill" hidden>
+<div class="budgetLine"><label>总预算 <span class="ptField"><input id="balancePT" type="number" min="0" onchange="changeBudget(this)"> PT</span></label><b id="remainingPT" aria-live="polite"></b></div>
+<div class="spendMeter" aria-hidden="true"><span id="spentBar"></span></div>
+<details id="purchaseDetails"><summary><span id="spentPT"></span><span id="purchaseCount"></span></summary><div id="purchases"></div></details>
+</div>
+
+<div id="atlasFilters"><input type="search" id="atlasSearch" placeholder="搜索卡名" aria-label="图鉴搜索卡名" oninput="drawAtlas()"><div id="atlasTypes"></div><div id="atlasRanks"></div></div>
+</div>
+<div class="shelfTitle"><b id="marketName"></b><small id="marketCount"></small></div>
+<div id="goods" class="catalog"></div><div class="note" id="marketHint"></div></div>
+<div class="body" id="teamEditorPane">
 <div class="teamEditor"><div class="presetRow"><label>芯盒预设</label><div id="presets"></div></div>
 <div class="line"><label>队伍成员</label><small id="teamCount"></small></div>
 <div id="pool" aria-label="角色池"></div>
@@ -39,29 +54,26 @@
 <div class="hint" id="hint"></div>
 <div class="pane calc"><div id="summary"></div><div id="fitInfo"></div><div id="activeTraits"></div><div id="inspect"></div><details id="details"><summary>查看全部得分明细</summary><div id="breakdown"></div></details></div>
 </section>
-<section class="right pane"><h2>心得卡库存 <span id="selected"></span><button class="clearStock" onclick="clearPool()"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7m4-7v7"/></svg>清空</button></h2>
+<section class="right pane">
+<div class="sideTabs"><button id="cardsTab" onclick="rightView(false)">装备心得</button><button id="unitsTab" onclick="rightView(true)">更换机体</button></div>
+<div id="unitsPane" hidden><div class="shelfTitle"><b>队伍机体</b><small id="unitCount"></small></div><div id="units"></div><div id="unitReturn">将棋盘上的角色拖到这里下场</div></div>
+<div id="stockPane">
 <div class="filters">
 <div class="stockActions">
-<button class="primary" onclick="browseCards()"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v16M4 12h16"/></svg>添加心得卡</button>
+<button class="primary" onclick="browseCards()"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v16M4 12h16"/></svg><span id="addStockLabel">添加心得卡</span></button>
 <button class="scanAction" onclick="openScan()"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9V5a2 2 0 0 1 2-2h4m6 0h4a2 2 0 0 1 2 2v4M3 15v4a2 2 0 0 0 2 2h4m6 0h4a2 2 0 0 0 2-2v-4M4 12h16"/></svg>识别截图</button>
 </div>
 <div class="stockSettings">
-<label class="budgetSwitch" title="关闭时所有卡免费参与，开启时仅未购买的卡计费。商店只识别完整卡图。"><input type="checkbox" role="switch" id="budgetToggle" onchange="toggleBudget(this.checked)"><span>商店规划</span></label>
-<button id="mustChoose" onclick="chooseTraits()">必激活特性</button>
+<button id="mustChoose" onclick="chooseTraits()">必激活特性</button><button class="clearStock" onclick="clearSide(false)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7m4-7v7"/></svg>清空</button>
 </div>
 <div id="requiredNames"></div>
-<div id="shopBill" hidden>
-<div class="budgetLine"><label>总预算 <span class="ptField"><input id="balancePT" type="number" min="0" onchange="changeBudget(this)"> PT</span></label><b id="remainingPT" aria-live="polite"></b></div>
-<div class="spendMeter" aria-hidden="true"><span id="spentBar"></span></div>
-<details id="purchaseDetails"><summary><span id="spentPT"></span><span id="purchaseCount"></span></summary><div id="purchases"></div></details>
-</div>
-<div id="reserveLabel"></div>
-</div><div class="catalog" id="catalog"></div><div class="note" id="cardHelp"></div></section>
+<div class="shelfTitle"><b>心得卡库存</b><span id="selected"></span></div><div id="reserveLabel"></div>
+</div><div class="catalog" id="catalog"></div><div class="note" id="cardHelp"></div></div></section>
 </div>
 <footer>虚环 · 芯盒排布助手（非官方）　<span>本地计算，配置保存在当前浏览器</span>　<a href="https://github.com/zhangchole/virtualCircle-Helper" target="_blank" rel="noopener noreferrer">源码与许可</a></footer>
 </main>
 <dialog id="picker" aria-labelledby="pickerHeading">
-<div class="pickerHeader"><h3 id="pickerHeading">添加心得卡</h3><div class="seg" id="charge"><button onclick="setCharge(false)">免费卡</button><button onclick="setCharge(true)">收费卡</button></div><button class="primary" onclick="$('picker').close()">完成</button></div>
+<div class="pickerHeader"><h3 id="pickerHeading">添加心得卡</h3><div class="seg" id="charge"><button onclick="setCharge(false)">库存卡</button><button onclick="setCharge(true)">商品卡</button></div><button class="primary" onclick="$('picker').close()">完成</button></div>
 <div id="priceFields" hidden></div>
 <div class="pickerBody">
 <section class="pickerSource">
@@ -72,7 +84,7 @@
 </div>
 <div id="pickerList"></div>
 </section>
-<section id="pickerStock" aria-label="库存放置区"><div class="line"><b>当前库存</b><span id="pickerCount"></span></div><div id="stockList"></div></section>
+<section id="pickerStock" aria-label="库存放置区"><div class="line"><b id="stockHeading">当前库存</b><span id="pickerCount"></span></div><div id="stockList"></div></section>
 </div><div id="pickerHint" role="status"></div>
 </dialog>
 <aside id="roleTip" role="tooltip" hidden></aside><dialog id="dialog"><button class="close" onclick="$('dialog').close()">×</button><div id="content"></div></dialog><div id="toast" role="status"></div>

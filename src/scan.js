@@ -333,7 +333,7 @@ function openScan(k=null){
   <label><input type="radio" name="stockMode" checked>追加库存<small>全部新增，适合分批截图</small></label>
   <label><input type="radio" name="stockMode" id="fillStock">补齐库存<small>只补缺少的数量，适合重扫</small></label></div>`;
  const version=++scanVersion;
- modal('<section id="reader"><h3>'+label+'</h3>'+importMode+'<p>'+note+'</p><input hidden id="shotFile" type="file" accept="image/png,image/jpeg,image/webp"><button id="dropShot">选择截图 · 拖入图片或按 Ctrl + V</button><p id="scanMsg" role="status">仅在本机识别，确认前不会修改阵容。</p><div id="review"></div></section>');
+ modal('<section id="reader"><h3>'+label+'</h3>'+importMode+'<p>'+note+'</p>'+(statsMode?'':'<p class="advancedWarning"><strong>免费卡提醒</strong>　目前无法识别商店中的免费卡。若星瞳的「大厂人设」使卡牌免费，建议先买入再截图，避免误计购买费用。</p>')+'<input hidden id="shotFile" type="file" accept="image/png,image/jpeg,image/webp"><button id="dropShot">选择截图 · 拖入图片或按 Ctrl + V</button><p id="scanMsg" role="status">仅在本机识别，确认前不会修改阵容。</p><div id="review"></div></section>');
  const dialog=$('dialog'),target=$('dropShot'),file=$('shotFile');
  let current=0;
  async function loadShot(blob){
@@ -394,17 +394,17 @@ function reviewCards(px,hits){
  const options=Object.entries(cards).map(([id,c])=>'<option value="'+id+'">'+esc(c.name)+'</option>').join('');
 
  const pt=hits.pt;
- $('review').innerHTML='<div class="scanBudget"><label class="budgetSwitch"><input type="checkbox" id="scanCost" '+(s.shop?.budgeted?'checked':'')+'><span>商店规划</span></label><label id="scanMoney">总预算 PT <input id="ptInput" type="number" min="0" value="'+(pt?.total??s.shop?.pt??'')+'"></label></div>'+
+ $('review').innerHTML='<div class="scanBudget"><select aria-label="规划模式" id="scanCost">'+poolOptions()+'</select><label id="scanMoney">总预算 PT <input id="ptInput" type="number" min="0" value="'+(pt?.total??s.shop?.pt??'')+'"></label></div>'+
   '<div id="shotCount"></div><div id="scanRows"></div><div id="shopError" role="alert"></div><button id="applyShot" class="primary">确认导入</button>';
  const rows=$('scanRows');
  function entries(){
   return Array.from(rows.children,row=>({id:+row.querySelector('select').value,paid:row.querySelector('.origin').value==='1'})).filter(o=>o.id)
  }
  function count(){
-  const list=entries(),enabled=$('scanCost').checked;
+  const list=entries(),enabled=$('scanCost').value==='shop';
   $('scanMoney').hidden=!enabled;
-  const n=enabled?list.filter(o=>o.paid).length:0;
-  $('shotCount').textContent='免费 '+(list.length-n)+' 张 · 收费 '+n+' 张'+(enabled?(pt?'　交易 '+pt.spent+'/'+pt.total+' PT':'　未读到 PT，请核对预算'):'　所有卡均免费参与');
+  const n=list.filter(o=>o.paid).length;
+  $('shotCount').textContent='库存卡 '+(list.length-n)+' 张 · 商品卡 '+n+' 张'+(enabled?(pt?'　交易 '+pt.spent+'/'+pt.total+' PT':'　未读到 PT，请核对预算'):$('scanCost').value!=='free'?'　商品卡暂存':'　所有卡均免费参与');
   const next=planInventory(list,false,null,$('fillStock').checked);
   const added=Object.keys(next.pick).length-Object.keys(s.pick).length;
   $('applyShot').textContent='确认导入 · 新增 '+added+' 张';
@@ -417,7 +417,7 @@ function reviewCards(px,hits){
   row.innerHTML='<select aria-label="核对卡名"><option value="0">不导入</option>'+options+'</select>'+originMenu(hit.paid)+'<small></small><button aria-label="忽略此卡">×</button>';
   const sel=row.querySelector('select'),source=row.querySelector('.origin');
   sel.value=hit.id;
-  const refresh=()=>{row.querySelector('small').textContent=+sel.value&&+source.value&&$('scanCost').checked?offerPrice(sel.value,s.shop)+' PT':'免费'};
+  const refresh=()=>{row.querySelector('small').textContent=+sel.value&&+source.value&&$('scanCost').value==='shop'?offerPrice(sel.value,s.shop)+' PT':+source.value&&$('scanCost').value!=='free'?'暂存':'免费'};
   row.onchange=()=>{refresh();count()};refresh();
   row.querySelector('button').onclick=()=>{row.remove();count()};
   scanPreview(row,px,hit.x,hit.y-hit.side*.8,hit.side,hit.side);
@@ -426,10 +426,10 @@ function reviewCards(px,hits){
  $('reader').querySelector('.importMode').onchange=count;
  count();
  $('applyShot').onclick=()=>{
-  const budgeted=$('scanCost').checked,raw=$('ptInput').value;
+  const budgeted=$('scanCost').value==='shop',raw=$('ptInput').value;
   try{
    const next=planInventory(entries(),budgeted,raw===''?null:+raw,$('fillStock').checked);
-   before();Object.assign(s,next);$('dialog').close();showPicks();draw()
+   next.shop.unset=!$('scanCost').value;next.shop.only=next.shop.unset||$('scanCost').value==='stock';next.shop.sell=budgeted&&!!s.shop?.sell;if(!allowPool(next.shop))return;before();Object.assign(s,next);applyPool();$('dialog').close();if(budgeted)leftView(true);showPicks();draw()
   }catch(e){$('shopError').textContent=e.message}
  }
 }
@@ -459,7 +459,7 @@ function scanPT(w,h,d,{x,side},threshold){
  }
 }
 function originMenu(paid){
- return '<select class="origin" aria-label="卡片归属"><option value="0">已拥有</option><option value="1" '+(paid?'selected':'')+'>未购买</option></select>'
+ return '<select class="origin" aria-label="卡片归属"><option value="0">库存卡</option><option value="1" '+(paid?'selected':'')+'>商品卡</option></select>'
 }
 function priceLabel(uid,shop){
  const price=shop?.budgeted?offerPrice(uid,shop):0;
@@ -478,26 +478,56 @@ function planInventory(list,budgeted,pt,fill=false,prices=s.shop?.prices){
  }
  return {shop:{budgeted,pt,offers,prices},pick}
 }
-function toggleBudget(enabled){
- before();
- s.shop??={offers:{},pt:0};
- s.shop.budgeted=enabled;s.shop.pt??=0;
+function poolMode(){return s.shop?.unset?'':s.shop?.budgeted?'shop':s.shop?.only?'stock':'free'}
+function poolOptions(){
+ return (poolMode()?'':'<option value="" selected>请选择规划模式</option>')+[['stock','仅库存卡'],['free','全部免费'],['shop','商店规划']].map(([v,label])=>'<option value="'+v+'" '+(poolMode()===v?'selected':'')+'>'+label+'</option>').join('')
+}
+function allowPool(shop){
+ if(shop.only&&s.pins.some(i=>shop.offers[s.grid[i]])){
+  toast('请先解除棋盘上商品卡的固定位置');shopBill();return false
+ }
+ return true
+}
+function applyPool(){
+ if(!s.shop.only)return;
+ s.grid=s.grid.map(uid=>s.shop.offers[uid]?0:uid);
+ const old=s.must||[];
+ s.must=old.filter(id=>copies(id).some(uid=>!s.shop.offers[uid]));
+ if(old.length!==s.must.length)toast('已取消仅商品卡拥有的必激活要求，可撤销恢复')
+}
+function changePool(mode){
+ const shop={offers:{},...s.shop,unset:false,budgeted:mode==='shop',only:mode==='stock',sell:mode==='shop'&&!!s.shop?.sell};
+ shop.pt??=0;
+ if(!allowPool(shop))return;
+ before();s.shop=shop;applyPool();
+ if(shop.budgeted)leftView(true);
  library();draw()
+}
+function setSelling(on){
+ if(!s.shop?.budgeted)return;
+ before();s.shop.sell=on;library();draw()
 }
 function shopBill(){
  const enabled=!!s.shop?.budgeted;
- $('budgetToggle').checked=enabled;
+ $('budgetToggle').value=poolMode();
+ for(const v of ['stock','free','shop'])if($('plan-'+v))$('plan-'+v).checked=poolMode()===v;
+ $('topPT').hidden=!enabled;
  $('shopBill').hidden=!enabled;
  if(!enabled)return;
  if(document.activeElement!==$('balancePT'))$('balancePT').value=s.shop.pt;
- const spent=layoutCost(s,s.grid),balance=s.shop.pt-spent;
+ const spent=layoutCost(s,s.grid);
+ const sold=salePool(s,s.grid).sort((a,b)=>s.pick[a]-s.pick[b]||a-b).slice(0,Math.max(0,Math.ceil((spent-s.shop.pt)/30)));
+ const income=sold.length*30,balance=s.shop.pt+income-spent;
+ $('topPT').textContent=spent+' / '+(s.shop.pt+income)+' PT';
+ $('topPT').classList.toggle('overBudget',balance<0);
  const items=s.grid.filter(uid=>cardCost(s,uid)>0).map(uid=>cards[baseId(uid)].name+'（'+priceLabel(uid,s.shop)+'）');
  $('remainingPT').textContent=balance>=0?'剩余 '+balance+' PT':'超出 '+(-balance)+' PT';
  $('shopBill').classList.toggle('overBudget',balance<0);
- $('spentBar').style.width=(balance<0?100:s.shop.pt?100*spent/s.shop.pt:0)+'%';
- $('spentPT').textContent='预估花费 '+spent+' PT';
- $('purchaseCount').textContent='购买清单 · '+items.length+' 张';
- $('purchases').innerHTML=items.length?items.map(esc).join('、'):'当前排布无需购买';
+ $('spentBar').style.width=(balance<0?100:(s.shop.pt+income)?100*spent/(s.shop.pt+income):0)+'%';
+ $('spentPT').textContent='预估花费 '+spent+' PT'+(income?' · 出售 +'+income+' PT':'');
+ $('purchaseCount').textContent=income?'买 '+items.length+' · 卖 '+sold.length+' 张':'购买清单 · '+items.length+' 张';
+ $('purchases').innerHTML=items.length?'购买：'+items.map(esc).join('、'):'当前排布无需购买';
+ if(income)$('purchases').innerHTML+='<br>建议出售：'+sold.map(uid=>esc(cards[baseId(uid)].name)+' Lv.'+s.pick[uid]).join('、')+'（每张 30 PT）';
 
 }
 function changeBudget(el){

@@ -47,9 +47,13 @@ function planningBase(s){
 function pinnedRole(s,k){
  return s.fixed?s.pos[k]:s.rolePins?.[s.roles[k]?.[0]]
 }
+// style_tbcharacterstyle: 90009001, both tower passives force dodge to zero.
+function zeroDodge(s,name){
+ return name==='永雏塔菲'&&[1,2].includes(s.members?.[name]?.styleId)
+}
 function roleSets(s,all=true){
  // Equal training numbers alone do not make two styles interchangeable.
- const signatures=s.roles.map(([name,...training])=>s.objective==='stars'?training.join():JSON.stringify([training,s.members?.[name]?.base,name,s.members?.[name]?.styleId]));
+ const signatures=s.roles.map(([name,...training])=>s.objective==='stars'?training.join()+':'+Number(zeroDodge(s,name)):JSON.stringify([training,s.members?.[name]?.base,name,s.members?.[name]?.styleId]));
  const out=[],spots=cells.filter(i=>i<30&&i%6<5&&sq(i).every(j=>s.open[j]&&!s.pins?.includes(j)));
  function add(a){
   if(a.length===s.n){out.push(a);return}
@@ -161,6 +165,8 @@ function makeScorer(s){
  const senseStars=Math.min(5,Math.floor(sense/300));
  const tag={},caps={};for(const id in s.pick){tag[id]=cards[baseId(id)].tag;caps[id]=10+cards[baseId(id)].rank*5}
  const starsOnly=s.objective==='stars';
+ const tower=team.findIndex(([name])=>zeroDodge(s,name));
+ const towerMask=tower<0?0:1<<tower;
  const seenTraits=new Set(),masks=new Uint8Array(36);
  let fit;
  const links=new Int8Array(36),L=new Int32Array(36),P=L.slice(),W=L.slice(),corner=new Uint8Array(36),star=L.slice();
@@ -181,7 +187,7 @@ function makeScorer(s){
   }
   seenTraits.clear();
   let gold=0,purple=0,blue=0;
-  let total=pos.length*3,feat=0,touch=0,linked=0,base=0,cardSum=0,extra=0,overflow=0;
+  let total=pos.length*3,feat=0,wastedDodge=0,touch=0,linked=0,base=0,cardSum=0,extra=0,overflow=0;
   const list=[],trace=detail?cells.map(()=>[]):null;
   for(let i=0;i<36;i++)if(g[i]){list.push(i);star[i]=s.pick[g[i]];base+=star[i]}
   for(const i of list){
@@ -209,12 +215,15 @@ function makeScorer(s){
     else if(card.rank===3)purple++;
     else blue++
    }
+   if(t===2&&(masks[i]&towerMask))wastedDodge++;
    touch+=r;if(r)linked++;
    if(detail)rows.push({id,cardId:baseId(id),i,score,raw,bonus,star:s.pick[id],r,special,active,trace:trace[i]})
   }
   const audience=30*Math.min(50,total)+60*Math.max(0,total-50);
   // Keep the original star-first ordering. Render the same benefit breakdown for both modes.
-  const starValue=total*10000+feat*100+touch+boosted/10;
+  // A 2x2 unit has at most eight edge neighbours. Keep all tie-breaks below one star.
+  const secondary=feat*100+touch+boosted/10;
+  const starValue=total*10000+(towerMask?(8-wastedDodge)*1000+secondary/4:secondary);
   if(starsOnly&&!detail)return starValue;
   fit??=makeFitModel(s,board,logic);
   const {utility,result}=fit(g,pos,list,masks,total,audience,seenTraits,detail);
@@ -232,9 +241,16 @@ function cardCost(s,uid){
 function layoutCost(s,grid){
  return s.shop?.budgeted?grid.reduce((sum,id)=>sum+cardCost(s,id),0):0
 }
+function salePool(s,grid=[]){
+ if(!s.shop?.budgeted||!s.shop.sell)return [];
+ return Object.keys(s.pick).map(Number).filter(id=>!s.shop.offers[id]&&!grid.includes(id))
+}
+function budgetGap(s,grid){
+ return layoutCost(s,grid)-salePool(s,grid).length*30-s.shop.pt
+}
 function matchesInventory(s,grid){
  if(!Array.isArray(grid)||grid.length!==36)return false;
  const ids=grid.filter(Boolean);
- return ids.every(id=>Object.hasOwn(s.pick,id))&&(!s.shop?.budgeted||layoutCost(s,grid)<=s.shop.pt)&&new Set(ids).size===ids.length&&
+ return ids.every(id=>Object.hasOwn(s.pick,id)&&!(s.shop?.only&&s.shop.offers[id]))&&(!s.shop?.budgeted||budgetGap(s,grid)<=0)&&new Set(ids).size===ids.length&&
   (s.pins||[]).every(i=>grid[i]===s.grid[i])
 }
