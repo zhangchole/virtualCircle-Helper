@@ -129,11 +129,47 @@ for(const id of Object.keys(boards)){
   reachable=next
  }
  const masks=[...reachable.values()];
+ // Independently evaluate required cells by growing every legal two-step route.
+ const check=sample(+id,[0],{});
+ Object.assign(check,{open:opened,expand:2,fixed:false,pos:[]});
+ for(const i of cells){
+  const targets=[i,(i*7+1)%36];
+  const possible=masks.some(m=>targets.every(t=>m[t])&&cells.some(p=>p%6<5&&p<30&&sq(p).every(j=>m[j])));
+  let reply;
+  solve({...check,requiredCells:targets},d=>reply=d,true);
+  assert.equal(!!reply.feasible,possible,'Required cells '+id+' / '+targets)
+ }
  for(const p of cells.filter(i=>i%6<5&&i<30)){
   const actual=[...regions(opened,[p],opened.filter(Boolean).length+2)].map(m=>m.join());
   const expected=masks.filter(m=>sq(p).every(i=>m[i])).map(m=>m.join());
   assert.deepEqual(actual.sort(),expected.sort())
  }
+}
+{
+ const a=sample(14002,[7],{1:93202});
+ Object.assign(a,{open:boards[14002].open.slice(),requiredCells:[0],expand:1,objective:'stars',pins:[]});
+ a.grid[1]=0;
+ solve(a,d=>result=d);
+ assert.match(result.error,/必开格子/); // A1 needs an intermediate cell.
+ a.expand=2;a.requiredCells=[0,1,7];a.must=[93202];
+ solve(a,d=>result=d);
+ assert(result.exact&&result.open[0]&&result.open[1]&&result.open[7]);
+ assert(unlockRoute(a.board,result.open).legal);
+ a.open=result.open;a.steps=[1,0];a.planned=[1,0];a.pins=[1];a.grid[1]=93202;a.expand=0;
+ solve(a,d=>result=d);
+ assert(result.done&&result.open[0]&&result.g[1]===93202);
+ a.requiredCells=[0,6];solve(a,d=>result=d);assert.match(result.error,/必开格子/);
+ a.requiredCells=[6];a.pins=[];a.must=[];a.grid[1]=0;
+ for(const id of [92101,92103,92201,92301,93304,93303,93302,94201])a.pick[id]=1;
+ for(const objective of ['stars','fit']){
+  solve({...a,objective,deep:0.1},d=>{
+   assert(d.open[6]&&d.open.filter(Boolean).length===12);
+   if(d.backup)assert(d.backup.open[6]);
+   result=d
+  });
+  assert(result.done&&!result.exact)
+ }
+ console.log('Required cells: 360 reachability checks, overlap, fixed copies, traits, exact and timed plans passed')
 }
 const plan=sample(13002,[21],{20:93101,26:93402});
 plan.open=boards[13002].open.slice();plan.open[20]=true;plan.pins=[20];plan.grid[26]=0;
@@ -595,4 +631,33 @@ console.log('Remote traits and inline PvP lineup 3 → 2 → 1 → 2 → 3 passe
   check(0,0)
  }
  console.log('Spatial upper bound',high,'checked against',checked,'small layouts')
+}
+// Advance a test clock to cover long search schedules without a real minute's wait.
+{
+ let clock=0;
+ const search=Function('performance',src+';return solve')({now:()=>clock+=120});
+ const a=sample(14002,[0],{},1,800,4800,500);
+ a.open=cells.map(i=>i<23);
+ for(let i=0;i<19;i++)a.pick[93202+i*100000]=9;
+ a.pins=[];a.objective='stars';a.deep='all';
+ let end,peak=-Infinity;
+ search(a,d=>{
+  assert(d.best>=peak);peak=d.best;end=d;
+  if(d.warming)assert(!d.exact&&!d.done)
+ });
+ assert(end.done&&end.exact&&end.branches>0&&end.capacity===2**19);
+ assert.equal(end.upper,3+19*25);
+ for(const deep of ['15','60']){
+  a.objective='fit';a.deep=deep;
+  a.pick[93202]=1;
+  // Different levels make the full-board choice exceed the automatic
+  // enumeration threshold when the inventory also contains reserve cards.
+  for(const id of [91101,92102,92103,93302,93304])a.pick[id]=1;
+  peak=-Infinity;
+  search(a,d=>{
+   assert(d.best>=peak&&valid(a,d.pos));peak=d.best;end=d;
+  });
+  assert(end.done&&!end.exact&&end.restarts>0&&end.elapsed>=Number(deep))
+ }
+ console.log('Deep restarts preserve the best score and exhaustive search completes after warm-up')
 }

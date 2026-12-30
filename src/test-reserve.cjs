@@ -26,7 +26,11 @@ try{
   assert($('board').innerHTML.includes('data-i='));
   $('dialog').close();
   const next=cells.find(i=>canUnlock(s.open,i));
-  clickCell(next);assert(s.open[next]);
+  assert(!expandable());
+  function expandable(){return $('board').innerHTML.includes(' unlockable')}
+  clickCell(next);assert(!s.open[next]);
+  $('expand').value='1';$('expand').oninput({target:$('expand')});
+  assert(expandable());clickCell(next);assert(s.open[next]&&!expandable()&&s.expand===0);
   browseCards();assert($('pickerList').innerHTML.includes('data-add='));
   addToStock(93202);assert.equal(copies(93202).length,2);
   assert.equal(stockOrder().at(-1),193202);
@@ -36,6 +40,87 @@ try{
  const snapshot=reload(null);
  assert.equal(reload(snapshot),'ready');
  console.log('Saved inventory reload, board unlock and picker passed');
+ Function('document','window','localStorage','assert','setTimeout','Worker',code+`
+  changeBoard(14002);toggleMember('星瞳');pick(93202);
+  s.expand=2;s.grid[15]=93202;draw();
+  const original=JSON.stringify(s);
+  editRequired();toggleRequired(7);toggleRequired(0);toggleRequired(1);
+  assert.deepEqual([...requiredDraft],[0,1]);
+  assert.equal($('requiredGrid').innerHTML.match(/<button/g).length,36);
+  exitRequired();assert.equal(JSON.stringify(s),original);
+  editRequired();toggleRequired(0);confirmRequired();
+  const stale=requiredCheck;toggleRequired(1);stale.onmessage({data:{feasible:true}});
+  assert.equal(JSON.stringify(s),original);
+  confirmRequired();assert(requiredCheck.data.checkOnly);
+  requiredCheck.onmessage({data:{feasible:true}});
+  assert.deepEqual(s.requiredCells,[0,1]);assert.equal(s.grid[15],93202);
+  assert.equal(s.expand,2);assert(!s.open[0]);
+  const ctx=layoutContext(s);
+  const old={group:ctx.group,mode:'stars',grid:s.grid,pos:s.pos,open:s.open.map((v,i)=>v||i===6||i===12)};
+  assert(!restoreCandidate(s,old,ctx));
+  old.open=s.open.map((v,i)=>v||i===0||i===1);
+  assert(restoreCandidate(s,old,ctx));
+  editRequired();clearRequired();confirmRequired();assert.deepEqual(s.requiredCells,[]);
+  undo();assert.deepEqual(s.requiredCells,[0,1]);
+  clickCell(1);clickCell(0);s.grid[0]=s.grid[15];s.grid[15]=0;
+  assert.match(proposeUnlock(6,0).error,/必开格/);
+  resetBoard();assert.deepEqual(s.requiredCells,[]);
+  console.log('Required cells editor, cancellation, stale checks, history, undo and exchange guard passed')
+ `)(document,{addEventListener:noop},{getItem:()=>null,setItem:noop},assert,noop,class{postMessage(data){this.data=data}terminate(){}});
+ Function('document','window','localStorage','assert','setTimeout','Worker',code+`
+  const getComputedStyle=()=>({columnGap:'0'});
+  changeBoard(14002);toggleMember('星瞳');pick(93202);pick(93302);
+  const count=()=>s.open.filter(Boolean).length;
+  const set=n=>{$('expand').value=String(n);$('expand').oninput({target:$('expand')})};
+  function move(from,to,uid=0,cancel=false){
+   const node=document.createElement();
+   node.dataset=uid?{grip:String(uid)}:{i:String(from)};
+   const start=JSON.stringify(s),depth=historyStack.length;
+   startGesture({target:{closest:()=>node},pointerId:4,button:0,isPrimary:true,clientX:300,clientY:300});
+   const e={pointerId:4,clientX:to%6*100+50,clientY:Math.floor(to/6)*100+50,preventDefault(){}};
+   dragMove(e);
+   assert.equal(JSON.stringify(s),start);
+   const ok=gesture.ok&&!gesture.blocked&&!cancel;
+   if(cancel)cancelGesture();else finishGesture(e);
+   if(!ok){assert.equal(JSON.stringify(s),start);assert.equal(historyStack.length,depth)}
+   assert(unlockRoute(s.board,s.open,s.steps).legal);
+   return ok
+  }
+  assert.equal(count(),10);assert.equal(dragUnlock,false);
+  set(2);assert(!move(-1,1,93202));setDragUnlock(true);
+  assert(!move(-1,0,93202));assert(!move(-1,1,93202,true));
+  s.shop={budgeted:true,offers:{93202:true},pt:0};
+  assert(!move(-1,1,93202));s.shop.budgeted=false;
+  assert(move(-1,1,93202));assert.equal(s.expand,1);assert.equal(s.grid[1],93202);
+  assert($('expand').readOnly);set(9);assert.equal(s.expand,1);
+  $('expand').onclick();assert.match($('toast').textContent,/重置/);
+  assert(move(1,2));assert(s.open[1]&&s.open[2]&&s.expand===0&&count()===12);
+  assert(!move(-1,6,93302));assert(!move(2,3));
+  s.planned=[1,2];const prior=JSON.stringify(s);
+  assert(move(2,6));assert(!s.open[2]&&s.grid[6]===93202&&count()===12);
+  assert(planningBase(s).open[6]);assert(!s.steps.includes(2));
+  undo();assert.equal(JSON.stringify(s),prior);
+  assert(move(2,1));assert(!move(1,0)); // only neighbor lost
+  undo();s.planned=[];set(1);clickCell(0);assert(!s.open[0]);
+  resetBoard();assert.equal(s.expand,2);assert(!$('expand').readOnly);
+  set(3);clickCell(1);clickCell(2);clickCell(0);assert(move(-1,2,93202));
+  assert(move(2,1));assert(!move(1,12)); // A1 depends on B1
+  assert(move(1,15));assert(!move(15,12)); // initial cell
+  assert.equal(s.expand,0);assert($('nextLegend').hidden);
+  changeBoard(14002);set(2);run();
+  const planned=s.open.slice();planned[1]=planned[2]=true;
+  worker.onmessage({data:{g:s.grid.slice(),pos:s.pos.slice(),open:planned,done:true,n:1,elapsed:.1}});
+  assert.equal(s.expand,0);assert.equal(count(),12);
+  assert(!$('board').innerHTML.includes(' unlockable'));clickCell(0);assert(!s.open[0]);
+  set(1);assert(!$('board').innerHTML.includes(' unlockable'));clickCell(0);
+  assert.equal(count(),12);assert.equal(s.expand,0);assert(!$('expand').value);
+  assert.equal(planningBase(s).expand,2);
+  s.resetBudget=9;resetBoard();assert.equal(s.expand,2);assert(!$('expand').readOnly);
+  set(4);clickCell(1);assert($('expand').readOnly);assert.equal(s.expand,3);
+  undo();assert(!$('expand').readOnly);assert.equal(s.expand,4);
+  clickCell(1);resetBoard();assert.equal(s.expand,4);
+  console.log('Quota, drag-to-open, PT rejection, bridge and initial protection, swap, cancellation and undo passed')
+ `)(document,{addEventListener:noop},{getItem:()=>null,setItem:noop},assert,noop,class{postMessage(){}terminate(){}});
  Function('document','window','localStorage','assert','setTimeout','Worker',code+`
   changeBoard(14002);
   for(const name of ['星瞳','扇宝','七海'])toggleMember(name);

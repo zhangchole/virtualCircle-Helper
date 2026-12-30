@@ -40,8 +40,8 @@ function startBoard(state,id,budget=0){
  if(state.board!=null&&(state.board>=14000)!==(Number(id)>=14000)){
   [state.teamSense,state.otherSense]=[state.otherSense??null,state.teamSense??null]
  }
- state.resetBudget=state.expand=budget;state.planned=[];state.board=Number(id);state.open=boards[id].open.slice();state.steps=[];
- state.pins=[];state.rolePins={};state.fixed=false;state.grid.fill(0);
+ state.expand=budget;state.planned=[];state.board=Number(id);state.open=boards[id].open.slice();state.steps=[];
+ state.pins=[];state.rolePins={};state.requiredCells=[];state.fixed=false;state.grid.fill(0);
  const names=state.roles.map(r=>r[0]);
  state.bench=[...names.slice(boards[id].max),...(state.bench||[])].slice(0,3-Math.min(names.length,boards[id].max));
  syncTeam(state,names.slice(0,boards[id].max));
@@ -74,13 +74,14 @@ function check(x){
 }
 try{let saved=JSON.parse(localStorage.getItem(key));if(saved){
  if(saved.objective!=='stars')saved.objective='fit';
- delete saved.label;delete saved.limit;
+ delete saved.label;delete saved.limit;delete saved.resetBudget;
  if(saved.board===13003)saved.board=13009;
  if(!Number.isSafeInteger(saved.teamSense)||saved.teamSense<0)saved.teamSense=null;
  saved.pins=cells.filter(i=>saved.grid[i]&&Array.isArray(saved.pins)&&saved.pins.includes(i));
  if(!Number.isSafeInteger(saved.otherSense)||saved.otherSense<0)saved.otherSense=null;
  const legacy=!saved.members;
  saved.rolePins??={};
+ saved.requiredCells=cells.filter(i=>!boards[saved.board].open[i]&&Array.isArray(saved.requiredCells)&&saved.requiredCells.includes(i));
  saved.bench=[...new Set(Array.isArray(saved.bench)?saved.bench:[])].filter(name=>Object.hasOwn(roster,name)&&saved.members?.[name]&&!saved.roles.some(r=>r[0]===name)).slice(0,3-saved.n);
  saved.must=[...new Set(Array.isArray(saved.must)?saved.must:[])].filter(id=>Number.isInteger(id)&&cards[id]?.battle&&Object.keys(saved.pick).map(baseId).includes(id));
  if(saved.fixed){
@@ -91,6 +92,7 @@ try{let saved=JSON.parse(localStorage.getItem(key));if(saved){
  if(legacy&&!valid(s))repair();
  const route=unlockRoute(s.board,s.open,s.steps);
  s.steps=route.steps;
+ s.expand=Number.isInteger(s.expand)?Math.max(0,Math.min(s.expand,36-route.open.filter(Boolean).length)):0;
  if(!route.legal){
   s.open=route.open;repair();
   setTimeout(()=>toast('已补回初始格并关闭孤立格，持有的卡片已保留'),0)
@@ -115,12 +117,15 @@ function repair(){
 function changeBoard(id){
  before();startBoard(s,id);action='move';render();toast('已切换到新芯盒的初始格，持有卡片已保留')
 }
+function spentCells(){
+ return s.open.filter((open,i)=>open&&!boards[s.board].open[i]).length
+}
 function resetBoard(){
- // The remaining count is spent during planning. Reset restores the last user input.
- const budget=s.resetBudget??(s.expand||s.planned?.length||0);
- const hadPins=s.pins.length||Object.keys(s.rolePins).length;
+ // Derive the total from the board, including older saves with top-ups.
+ const budget=spentCells()+s.expand;
+ const hadPins=s.pins.length||Object.keys(s.rolePins).length||s.requiredCells.length;
  before();startBoard(s,s.board,budget);action='move';
- toast(hadPins?'已回到初始格并解除全部固定，可撤销恢复':'已回到初始格，卡片留在候选区');render()
+ toast(hadPins?'已重置棋盘并清除固定位置和必开格子，可撤销恢复':'已回到初始格，卡片留在候选区');render()
 }
 function syncTeam(state,names){
  for(const [name,m] of Object.entries(state.members)){
@@ -278,16 +283,52 @@ function chooseObjective(value){
 }
 $('objective').onchange=e=>chooseObjective(e.target.value);
 $('deep').onchange=e=>{stop();s.deep=e.target.value;persist()}
+const resetFirst='本局已开格，请先点击「重置」再修改当前可解锁格数';
 function expansionHint(){
- const opened=s.open.filter(Boolean).length,remaining=36-opened;
+ const opened=s.open.filter(Boolean).length,spent=spentCells();
  const input=$('expand');
- input.max=remaining;input.disabled=!remaining;
- const n=clamp(input.value,remaining);
- $('expandNote').textContent=!remaining?'全部格子已解锁':n?'已开 '+opened+' 格，规划后共 '+(opened+n)+' 格，最多放 '+Math.max(0,opened+n-4*s.n)+' 张卡':s.planned?.length?'再次排布可重选 '+s.planned.length+' 个自动开格，保留手动格': '填剩余开格次数，留空只用已开格';
+ input.max=36-opened;input.readOnly=spent>0;
+ input.title=spent?resetFirst:'请在开格前一次填入可解锁的总格数';
+ $('expandNote').textContent=spent?'已用 '+spent+' / '+(spent+s.expand)+' 格 · 修改格数请先重置':
+  s.expand?'已开 '+opened+' 格，规划后共 '+(opened+s.expand)+' 格，最多放 '+Math.max(0,opened+s.expand-4*s.n)+' 张卡':'开格前一次填入总格数，初始格不计入';
 }
-$('expand').oninput=e=>{stop();s.resetBudget=s.expand=clamp(e.target.value,36-s.open.filter(Boolean).length);expansionHint();persist()};
-$('expand').onchange=e=>{e.target.value=s.expand||''};
-function mode(m){pending=0;library();action=m;selected=-1;draw()}
+$('expand').onclick=()=>{if(spentCells())toast(resetFirst)};
+$('expand').oninput=e=>{
+ if(spentCells()){e.target.value=s.expand;toast(resetFirst);return}
+ stop();
+ const had=s.expand>0;
+ s.expand=clamp(e.target.value,36-s.open.filter(Boolean).length);
+ if(had!==(s.expand>0))draw(true);
+ else{expansionHint();persist()}
+};
+$('expand').onchange=e=>{e.target.value=spentCells()?s.expand:s.expand||''};
+const dragUnlockKey='virtualring.dragUnlock';
+let dragUnlock=false;
+try{dragUnlock=localStorage.getItem(dragUnlockKey)==='1'}catch{}
+function advancedOptions(){
+ modal('<h3>高级选项</h3><label class="budgetSwitch"><input type="checkbox" '+(dragUnlock?'checked':'')+' onchange="setDragUnlock(this.checked)">拖动心得卡开格</label>'+
+  '<p><b>有剩余格数</b>　把备选栏或棋盘上的卡拖到粉框格，消耗 1 格并放卡，原格保持解锁。</p>'+
+  '<p><b>剩余为 0</b>　只能移动棋盘上的卡。先收回原格，再开相邻的新格，不增加已开格数。初始格、固定格和收回后导致其他格断开的格子不能收回。</p>'+
+  '<p>新格须与保留的已开格上下左右相邻。开格和放卡可一起撤销，角色不能拖动开格。</p>')
+}
+function setDragUnlock(on){
+ dragUnlock=on;
+ try{localStorage.setItem(dragUnlockKey,on?'1':'0')}catch{}
+ draw()
+}
+function mode(m){
+ pending=0;library();action=m;selected=-1;draw();
+ if(m!=='pin')return;
+ try{if(localStorage.getItem('virtualring.hidePinHelp')==='1')return}catch{}
+ modal(`<h3>请点击要固定的角色或心得卡</h3>
+ <p>「固定位置」只会进入选择模式。请再点击棋盘上的角色或心得卡，<b>出现锁标记后才会固定</b>。角色会锁住整个 2×2 区域。</p>
+ <p>可连续点击多个目标，再点一次解除固定。选好后可直接自动排布。</p>
+ <label class="check"><input type="checkbox" onchange="hidePinHelp(this.checked)">下次不再显示</label>
+ <button class="primary" autofocus onclick="$('dialog').close()">去选择</button>`)
+}
+function hidePinHelp(hide){
+ try{localStorage.setItem('virtualring.hidePinHelp',hide?'1':'0')}catch{}
+}
 function render(){controls();library();draw()}
 function fitSummary(team){
  const hits=team.reduce((n,p)=>n+p.hits,0);
@@ -302,7 +343,7 @@ function fitSummary(team){
  }).join('')+'<p>攻击和抗压已计入芯盒与担当，战斗特性只参与评分。触发型特性参考全队相关属性，未计对手压制或策略胜利强化。'+
  (team.some(p=>!p.known)?'未填战斗属性的角色仅在评分时参考攻击 100、抗压 1500、对抗各 100。':'')+'</p></details>'
 }
-function draw(){
+function draw(keepInput=false){
  shopBill();
  hideTip();
  $('board').classList.toggle('moving',action==='move');
@@ -334,7 +375,7 @@ function draw(){
   const role=s.pos.indexOf(i),id=s.grid[i],c=cards[baseId(id)],sp=b.special[i],shut=!s.open[i];
   if(role<0&&used.includes(i))return '';
   const isRole=role>=0;
-  const cls=isRole?'role':shut?'shut':c?'filled':'empty';
+  let cls=isRole?'role':shut?'shut':c?'filled':'empty';
   let style='grid-area:'+((i/6|0)+1)+'/'+(i%6+1)+'/span '+(isRole?2:1)+'/span '+(isRole?2:1)+';';
   let inner=shut?lockSvg:'',title=xy(i)+' '+(sp?'特性格 ':'');
   if(isRole){
@@ -347,17 +388,21 @@ function draw(){
    inner=(s.shop?.budgeted&&s.shop.offers[id]?'<span class="buyMark">'+(cardCost(s,id)?'购':'免')+'</span>':'')+badge+(family.length>1?'<small class="copybadge">#'+(family.indexOf(id)+1)+'</small>':'')+cardIcon(id)+'<span class="title">'+c.name+'</span><div class="score">'+stats.rows.find(t=>t.i===i).score+'</div>'+(sp?flag:'')
   }else title+=shut?'未解锁':'空格';
   let reach='';
-  if(shut&&canUnlock(s.open,i)){
+  if(shut&&s.expand>0&&canUnlock(s.open,i)){
    reach=' unlockable';inner='可解锁';title=xy(i)+' 点击解锁'+(sp?' · 特性格':'')
-  }else if(shut)title=xy(i)+(sp?' 特性格':'')+' 需要先解锁上下左右任一格';
+  }else if(shut)title=xy(i)+(sp?' 特性格':'')+(s.expand>0?' 需要先解锁上下左右任一格':' 当前可解锁格数为 0');
   if(s.pins.includes(i)||(isRole&&pinnedRole(s,role)===i)){inner+='<span class="pinned">'+lockSvg+'</span>';title='已固定 · '+title}
   if(!isRole&&!c)inner=(sp?specialMark:'')+
     (shut?'<svg class="guides" viewBox="0 0 100 100" aria-hidden="true"><path d="M17 17 35 35M65 35 83 17M17 83 35 65M65 65 83 83" stroke="currentColor" stroke-width="1.7" stroke-dasharray="2 2"/></svg>':'')+
     '<span class="cell-id" aria-hidden="true">'+xy(i)+'</span>'+'<span class="cell-status">'+inner+'</span>';
+  if(s.requiredCells.includes(i)){cls+=' requiredCell';title+=' · 必开格'}
   return '<button '+(!c&&!isRole?'aria-label="'+title+'" ':'')+'class="tile '+cls+reach+(sp?' special':'')+(selected===i?' sel':'')+'" style="'+style+'" title="'+title+'" data-i="'+i+'" draggable="false" onclick="clickCell('+i+')">'+inner+'</button>'
  }).join('');
- $('expand').value=s.expand||'';expansionHint();
- $('hint').textContent=action==='pin'?'点击角色或心得卡固定位置，再点一次解除':!valid(s)?'角色需要 2×2 空间，请点粉框「可解锁」或填写可解锁格数后自动排布。':pending?'待上阵：'+copyLabel(pending)+'，点击空格或替换在场卡片。':selected>=0?'点击目标格移动或交换，再点原格取消。也可按住直接拖动。':'点粉框「可解锁」开格 · 拖动角色或心得卡换位 · 点错可撤销';
+ if(!keepInput)$('expand').value=spentCells()?s.expand:s.expand||'';
+ expansionHint();
+ $('nextLegend').hidden=!(s.expand>0);
+ const unlockHint=s.expand>0?(dragUnlock?'点击粉框或拖卡开格':'点击粉框开格'):!spentCells()?'填写当前可解锁格数后可开格':dragUnlock?'只可等量换格，不能新增':'格数已用完，修改请先重置';
+ $('hint').textContent=action==='pin'?'点击角色或心得卡固定位置，再点一次解除':!valid(s)?'角色需要 2×2 空间 · '+unlockHint:pending?'待上阵：'+copyLabel(pending)+'，点击空格或替换在场卡片。':selected>=0?'点击目标格移动或交换，再点原格取消。也可按住直接拖动。':(open<36?unlockHint+' · ':'')+'拖动角色或心得卡换位 · 点错可撤销';
  $('summary').innerHTML=Object.entries({'基础星':stats.base,'卡片联动':stats.cardSum,'芯盒与人数':stats.extra+3*s.pos.length,'封顶扣除':stats.overflow,'特性种类':stats.traits,'同接加成':stats.audience}).map(([k,v])=>'<div>'+k+'<b>'+v+'</b></div>').join('');
  $('fitInfo').innerHTML=valid(s)&&stats.fit.length?fitSummary(stats.fit):'';
  const active=[...new Set(stats.rows.filter(r=>r.active).map(r=>r.cardId))];
@@ -393,7 +438,7 @@ function manualChecks(grid){
   (uid&&baseId(uid)===id||s.grid[i]&&baseId(s.grid[i])===id&&boards[s.board].special[i])));
  return {over,missing,violated}
 }
-function manualLayout(grid,pos=s.pos,focus=-1){
+function manualLayout(grid,pos=s.pos,focus=-1,unlock=null){
  const {over,missing,violated}=manualChecks(grid);
  if(over)return toast('本次摆放超出 PT 预算，请调整总预算');
  if(guardEnabled&&violated.length){
@@ -401,7 +446,9 @@ function manualLayout(grid,pos=s.pos,focus=-1){
   toast('已阻止调整：'+violated.map(id=>cards[id].name).join('、')+' 需要放在特性格。要继续，请点击「关闭限制保护」。');
   return false
  }
- before();s.grid=grid;s.pos=pos;selected=focus;render();
+ before();
+ if(unlock)Object.assign(s,unlock);
+ s.grid=grid;s.pos=pos;selected=focus;render();
  if(!guardEnabled&&missing.length)toast('未激活：'+missing.map(id=>cards[id].name).join('、')+'。请放回特性格，或点击「开启限制保护」防止误移。');
  return true
 }
@@ -427,15 +474,37 @@ function removeAt(i){
  const grid=s.grid.slice();grid[i]=0;
  return manualLayout(grid)
 }
+// Return a proposed change only. Commit after budget and trait checks, so
+// a failed or cancelled drag cannot spend a cell or alter the unlock route.
+function proposeUnlock(to,from=-1){
+ const open=s.open.slice(),spend=s.expand>0;
+ if(open[to])return {error:'该格已解锁'};
+ if(!spend){
+  if(from<0||!s.grid[from])return {error:spentCells()?resetFirst:'当前可解锁格数为 0，请先填写格数'};
+  if(boards[s.board].open[from])return {error:'初始格不能收回'};
+  if(s.requiredCells.includes(from))return {error:'必开格不能收回，请先在「必开格子」中取消选择'};
+  if(s.pins.includes(from))return {error:'固定格不能收回'};
+  open[from]=false;
+  if(!unlockRoute(s.board,open,s.steps).legal)return {error:'收回原格会使其他格断开'}
+ }
+ if(!canUnlock(open,to))return {error:'新格必须与保留的已开格上下左右相邻'};
+ open[to]=true;
+ const route=unlockRoute(s.board,open,[...(s.steps||[]),to]);
+ if(!route.legal)return {error:'无法形成合法开格路径'};
+ const change={open,steps:route.steps,expand:spend?s.expand-1:0,
+  planned:(s.planned||[]).filter(i=>open[i]&&i!==to)};
+ const base=planningBase({...s,...change});
+ change.planned=change.steps.filter(i=>!base.open[i]);
+ return change
+}
 function clickCell(i){
  if(marking&&s.grid[i])return markTrait(baseId(s.grid[i]));
  stop();
  const ri=s.pos.indexOf(i);
  if(!s.open[i]){
-  if(!canUnlock(s.open,i))return toast('只能解锁与已开格上下左右相邻的格子');
-  before();if(s.expand)s.expand--;
-  s.open[i]=true;s.steps.push(i);
-  const base=planningBase(s);s.planned=s.steps.filter(j=>!base.open[j]);repair();render();return
+  const change=proposeUnlock(i);
+  if(change.error)return toast(change.error);
+  before();Object.assign(s,change);repair();render();return
  }
  if(action==='pin')return togglePin(i);
  if(ri>=0&&pinnedRole(s,ri)===i)return toast('该角色的四格已固定，请先解除固定');
@@ -515,6 +584,7 @@ function dragPreview(d){
 let gesture=null,ignoreClick=false;
 function cancelGesture(){
  if(!gesture)return;
+ for(const tile of gesture.exchangeTiles||[])tile.classList.remove('exchangeTarget');
  gesture.dropNode?.classList.remove('reserveDrop');
  if(gesture.help!==undefined)$('cardHelp').textContent=gesture.help;
  gesture.ghost?.remove();
@@ -580,6 +650,16 @@ function dragMove(e){
   clone.classList.remove('lifted','sel');clone.style.width=clone.style.height=w+'px';
   d.ghost.append(clone,d.delta);document.body.append(d.ghost);
   d.mark=document.createElement('div');d.mark.className='landing';board.append(d.mark)
+  if(dragUnlock&&!d.role&&d.from>=0&&!s.expand&&valid(s)){
+   d.exchangeTiles=[];
+   for(const tile of board.querySelectorAll('.tile.shut')){
+    const to=Number(tile.dataset.i);
+    if(proposeUnlock(to,d.from).error)continue;
+    const grid=s.grid.slice();grid[to]=grid[d.from];grid[d.from]=0;
+    if(guardEnabled&&manualChecks(grid).violated.length)continue;
+    tile.classList.add('exchangeTarget');d.exchangeTiles.push(tile)
+   }
+  }
  }
  const left=e.clientX-d.dx*w,top=e.clientY-d.dy*w;
  d.ghost.style.transform='translate3d('+left+'px,'+top+'px,0)';
@@ -601,10 +681,15 @@ function dragMove(e){
  const max=d.role?4:5;
  if(inside){col=Math.max(0,Math.min(max,col));row=Math.max(0,Math.min(max,row))}
  d.to=inside?row*6+col:-1;
- d.ok=inside&&canLand(d.from,d.to)&&(d.from>=0||valid(s));
+ d.unlock=null;
+ if(inside&&dragUnlock&&!d.role&&!s.open[d.to]&&valid(s)){
+  d.unlock=proposeUnlock(d.to,d.from)
+ }
+ d.ok=d.unlock?!d.unlock.error:inside&&canLand(d.from,d.to)&&(d.from>=0||valid(s));
  d.mark.hidden=!inside;
  Object.assign(d.overlay.style,{left:rect.left+'px',top:rect.top+'px',width:rect.width+'px',height:rect.height+'px',gap:gap+'px'});
  dragPreview(d);
+ d.mark.textContent=d.unlock&&d.ok&&!d.blocked?(s.expand>0?'开格 −1':'换格'):'';
  d.mark.classList.toggle('bad',!d.ok||d.blocked);
  Object.assign(d.mark.style,{left:col*step+'px',top:row*step+'px',width:w+'px',height:w+'px'})
 }
@@ -621,8 +706,20 @@ function finishGesture(e){
   return
  }
  if(d.to<0)return;
- if(!d.ok)return toast('不能放在这里，请检查锁格、角色占位和固定位置');
+ if(d.unlock?.error)return toast(d.unlock.error);
+ if(!d.ok)return toast(!s.open[d.to]&&!d.role&&!dragUnlock?'请先开格，或在「高级选项」开启拖动心得卡开格':'不能放在这里，请检查锁格、角色占位和固定位置');
  action='move';pending=0;
+ if(d.unlock){
+  const grid=s.grid.slice();
+  if(d.from<0){
+   if(!s.pick[d.uid]||grid.includes(d.uid))return;
+   grid[d.to]=d.uid
+  }else{
+   if(!grid[d.from]||s.pins.includes(d.from))return;
+   grid[d.to]=grid[d.from];grid[d.from]=0
+  }
+  return manualLayout(grid,s.pos,d.to,d.unlock)
+ }
  if(d.from<0)return placeReserve(d.uid,d.to);
  selected=d.from;
  if(d.to!==d.from)clickCell(d.to);
@@ -908,7 +1005,7 @@ function restoreCandidate(state,entry,ctx){
  if(entry.group!==ctx.group||!['fit','stars'].includes(entry.mode))return;
  const {grid,pos,open}=entry;
  if(!Array.isArray(open)||open.length!==36||open.some(v=>typeof v!=='boolean')||open.filter(Boolean).length!==ctx.size||
-    ctx.base.open.some((v,i)=>v&&!open[i])||!Array.isArray(pos)||!valid({...state,open},pos)||
+    ctx.base.open.some((v,i)=>v&&!open[i])||state.requiredCells?.some(i=>!open[i])||!Array.isArray(pos)||!valid({...state,open},pos)||
     !matchesInventory(state,grid)||grid.some((id,i)=>id!==0&&(!Number.isSafeInteger(id)||!open[i]||pos.some(p=>sq(p).includes(i)))))return;
  const route=unlockRoute(state.board,open,ctx.base.steps);
  if(!route.legal||!meetsTraits(state,grid))return;
@@ -951,6 +1048,11 @@ function saveLayout(backup){
  storeLayouts([...next,...archive.filter(e=>e.group!==group||e.kept||!matches(e,id))])
 }
 function historyButton(){
+ const pick=$('requiredButton'),required=s.requiredCells||[];
+ pick.disabled=!!worker;
+ pick.textContent='必开格子'+(required.length?' · '+required.length:'');
+ pick.title=required.length?'必开 '+required.map(xy).join('、'):'选择自动排布必须解锁的格子';
+ pick.classList.toggle('active',required.length>0);
  const btn=$('savedLayouts');
  btn.disabled=!!worker;
  const n=s.n?historyFor(s).length:0;
@@ -1020,20 +1122,80 @@ function startNewRound(){
  toast(volatileArchive?'新一局已开始，浏览器存储清理失败':'新一局已开始')
 }
 // End layout history
+function solverWorker(){
+ const source=['data','attributes','roleCode','fit','engine','worker'].map(k=>$(k).textContent).join('\n');
+ const url=URL.createObjectURL(new Blob([source],{type:'text/javascript'}));
+ try{return new Worker(url)}finally{URL.revokeObjectURL(url)}
+}
+// A temporary initial-board view. Editing never changes the actual unlock path.
+let requiredDraft=null,requiredCheck=null;
+function editRequired(){
+ if(worker||requiredDraft)return;
+ cancelGesture();hideTip();
+ requiredDraft=new Set(s.requiredCells);
+ $('boardPane').classList.add('choosingCells');$('requiredEditor').hidden=false;
+ for(const el of document.body.querySelectorAll('header,.layout>.left,.layout>.right,.planner,.center>.calc'))el.inert=true;
+ const b=boards[s.board];
+ $('requiredGrid').innerHTML=cells.map(i=>{
+  const initial=b.open[i],special=b.special[i];
+  return '<button class="tile '+(initial?'empty':'shut')+'" '+(initial?'disabled':'onclick="toggleRequired('+i+')"')+
+   ' aria-label="'+xy(i)+(initial?' 初始格':'')+(special?' 特性格':'')+'"><small>'+xy(i)+'</small>'+
+   (special?'<span class="requiredSpecial">△</span>':'')+'<b>'+(initial?'初始':'✓')+'</b></button>'
+ }).join('');
+ refreshRequired()
+}
+function refreshRequired(){
+ requiredCheck?.terminate();requiredCheck=null;$('requiredDone').disabled=false;
+ $('requiredGrid').querySelectorAll('button').forEach((btn,i)=>{
+  if(!btn.disabled)btn.setAttribute('aria-pressed',String(requiredDraft.has(i)))
+ });
+ const base=planningBase(s),need=[...requiredDraft].filter(i=>!base.open[i]).length;
+ $('requiredCount').textContent='必开格子 · '+requiredDraft.size;
+ $('requiredInfo').textContent='△ 特性格 · 选中目标还需开 '+need+' 格，连接路径另计。含可重选格共可分配 '+base.expand+' 格。';
+}
+function toggleRequired(i){
+ if(!requiredDraft||!cells.includes(i)||boards[s.board].open[i])return;
+ if(requiredDraft.has(i))requiredDraft.delete(i);else requiredDraft.add(i);
+ refreshRequired()
+}
+function clearRequired(){requiredDraft.clear();refreshRequired()}
+function exitRequired(){
+ requiredCheck?.terminate();requiredCheck=null;requiredDraft=null;
+ $('boardPane').classList.remove('choosingCells');$('requiredEditor').hidden=true;
+ for(const el of document.body.querySelectorAll('header,.layout>.left,.layout>.right,.planner,.center>.calc'))el.inert=false;
+ $('requiredButton').focus?.()
+}
+function confirmRequired(){
+ if(!requiredDraft||requiredCheck)return;
+ const requiredCells=cells.filter(i=>requiredDraft.has(i));
+ function save(error){
+  exitRequired();
+  if(requiredCells.join()!==s.requiredCells.join()){
+   before();s.requiredCells=requiredCells;draw()
+  }
+  if(error)modal('<h3>当前没有可行方案</h3><p>'+esc(error)+'</p><p>已保存选择，原棋盘和额度未变。可调整条件后再自动排布。</p>');
+  else toast(requiredCells.length?'已保存必开格子，自动排布时生效':'已清空必开格子')
+ }
+ if(!requiredCells.length)return save();
+ const w=requiredCheck=solverWorker();
+ $('requiredDone').disabled=true;$('requiredInfo').textContent='正在检查开格路径和阵容限制…';
+ w.onmessage=e=>{if(w===requiredCheck)save(e.data.error)};
+ w.onerror=()=>{if(w===requiredCheck){refreshRequired();$('requiredInfo').textContent='检查失败，请重试或取消。'}};
+ w.postMessage({...s,requiredCells,checkOnly:true})
+}
 function run(){
+ if(requiredDraft)return;
  if(worker){if(worker.hasLayout)saveLayout();stop();return}
  if(!s.n)return toast('请先加入队员并勾选至少一名上场人员');
  const {open:origin,steps:previous,expand:extra}=planningBase(s),opened=origin.filter(Boolean).length;
  if(!Object.keys(s.pick).length&&!extra)return toast('请先在心得卡库里选择卡片');
  const need=4*s.n+Math.max(s.pins.length,!extra&&Object.keys(s.pick).length?1:0);
  if(opened+extra<need)return toast('至少需要 '+need+' 格，请再增加 '+(need-opened-extra)+' 个可解锁格');
- if(!extra&&!valid(s))return toast('没有足够的 2×2 区域，请填写可解锁格数');
+ if(!extra&&!valid(s))return toast(spentCells()?resetFirst:'没有足够的 2×2 区域，请填写当前可解锁格数');
 
  marking=false;pending=0;showPicks();
  const initial=stats.total;before();action='move';draw();
- const source=['data','attributes','roleCode','fit','engine','worker'].map(k=>$(k).textContent).join('\n');
- const url=URL.createObjectURL(new Blob([source],{type:'text/javascript'}));
- const w=worker=new Worker(url);URL.revokeObjectURL(url);
+ const w=worker=solverWorker();
  historyButton();
  $('go').textContent='■　停止搜索';$('progress').textContent='正在生成合法排布…';
  w.onmessage=e=>{
@@ -1049,7 +1211,7 @@ function run(){
    stop();toast('已拦截排布，'+s.roles[moved][0]+' 必须固定在 '+xy(pinnedRole(s,moved)));return
   }
   const open=extra?d.open:s.open;
-  if(!Array.isArray(open)||!Array.isArray(d.pos)||!valid({...s,open},d.pos)||
+  if(!Array.isArray(open)||s.requiredCells.some(i=>!open[i])||!Array.isArray(d.pos)||!valid({...s,open},d.pos)||
      d.g.some((id,i)=>id&&(!open[i]||d.pos.some(p=>sq(p).includes(i))))){
    stop();toast('排布位置校验未通过，已保留原布局');return
   }
@@ -1069,12 +1231,19 @@ function run(){
   const status=stars&&d.done
    ?(d.upper===stats.total?'总星数已证最优':'限时最佳 · 理论上限 '+d.upper+' 星 · 最多差 '+(d.upper-stats.total)+' 星')
    :d.done?(d.exact?'已遍历 · 推荐布局':'限时搜索 · 推荐布局'):(d.exact?'穷举中':'搜索中');
-  $('progress').textContent=(stars?'总星数优先':'角色收益优先')+' · '+status+' · 已评分 '+d.n.toLocaleString()+' 次 · '+d.elapsed.toFixed(1)+' 秒'+(d.done?' · 星数 '+(stats.total>=initial?'+':'')+(stats.total-initial)+(stars?'':' · 下方查看角色收益'):'')+(d.exact&&d.capacity&&!d.done?' · 约 '+Math.min(99,Math.floor(d.n/d.capacity*100))+'%':'')
+  const goal=stars?'总星数优先':'角色收益优先';
+  const elapsed=d.elapsed.toFixed(1)+' 秒';
+  const phase=d.warming?'穷举前快速选优':d.exact?'穷举中 · 已检查 '+d.branches.toLocaleString()+' 个分支':
+   d.restarts?'已换起点 '+d.restarts+' 次':'搜索中';
+  const progress=d.exact||d.warming?elapsed:d.elapsed.toFixed(1)+' / '+s.deep+' 秒';
+  $('progress').textContent=d.done
+   ?goal+' · '+status+' · 已评分 '+d.n.toLocaleString()+' 次 · '+elapsed+' · 星数 '+(stats.total>=initial?'+':'')+(stats.total-initial)+(stars?'':' · 下方查看角色收益')
+   :phase+' · '+progress+' · 已评分 '+d.n.toLocaleString()+' 次'+(d.stalled>=2?' · 最佳已保持 '+Math.floor(d.stalled)+' 秒':'')
  };
  w.onerror=e=>{stop();draw();toast('计算异常，请检查浏览器是否允许本地 Worker')};
  w.postMessage(s)
 }
-document.addEventListener('keydown',e=>{if(e.key==='Escape'){cancelGesture();pending=0;selected=-1;library();draw()}});
+document.addEventListener('keydown',e=>{if(e.key==='Escape'){if(requiredDraft)return exitRequired();cancelGesture();pending=0;selected=-1;library();draw()}});
 bindPanel();
 render();
 modal(`<section class="start-notice">
@@ -1082,8 +1251,8 @@ modal(`<section class="start-notice">
  <section aria-labelledby="goalHeading">
   <h4 id="goalHeading"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1"/></svg>排布目标</h4>
   <div class="goalChoices">
-   <label><input type="radio" name="goal" value="fit" ${s.objective==='fit'?'checked':''} onchange="chooseObjective(this.value)"><strong>角色收益优先</strong><span>优先匹配战斗风格、相邻属性加成和心得卡特性，总星数可能稍低。</span></label>
-   <label><input type="radio" name="goal" value="stars" ${s.objective==='stars'?'checked':''} onchange="chooseObjective(this.value)"><strong>总星数优先</strong><span>优先提高总星数，同星时比较特性种类和相邻关系，不考虑角色风格。</span></label>
+   <label><input type="radio" name="goal" value="fit" ${s.objective==='fit'?'checked':''} onchange="chooseObjective(this.value)"><strong>角色收益优先</strong><span>优先匹配战斗风格、相邻属性加成和心得卡特性，总星数可能稍低。无法保证在给定时间内找到角色实际收益最大的排布，结果仅供参考。</span></label>
+   <label><input type="radio" name="goal" value="stars" ${s.objective==='stars'?'checked':''} onchange="chooseObjective(this.value)"><strong>总星数优先</strong><span>优先提高总星数，同星时比较特性种类和相邻关系，不考虑角色风格。无法保证在给定时间内找到实际总星数最高的排布，结果仅供参考。</span></label>
   </div>
   <p>角色收益模式下，未选风格时均衡评分，未填属性时使用参考值。</p>
  </section>

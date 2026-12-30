@@ -218,16 +218,22 @@ function spatialBound(s,sets,size,pins,costs,pt,ceiling,deadline){
  }
  return visit(0,0,3*s.n)&&best?Math.min(coarse,best):coarse
 }
-function solve(s,report){
+function solve(s,report,checkOnly=false){
  const pins=s.pins||[],seed=cells.map(i=>pins.includes(i)?s.grid[i]:0);
  const original=s;
  if(s.planned?.length)s={...s,...planningBase(s)};
  const extra=s.expand||0,size=s.open.filter(Boolean).length+extra;
- if(size>36||size<4*s.n+pins.length)return report({error:'格数不足以容纳角色和固定卡，请调整可解锁格数。'});
+ // A required cell may hold a role, card or nothing. Only pinned cards
+ // reserve a card slot. Count overlaps once when budgeting unlocks.
+ const required=s.requiredCells||[],anchors=[...new Set([...pins,...required])];
+ const locked=anchors.filter(i=>!s.open[i]);
+ const cellError=reason=>report({error:'无法满足必开格子。'+reason});
+ if(required.length&&locked.length>extra)return cellError('必开格与固定卡还需要 '+locked.length+' 格，当前可分配 '+extra+' 格。请增加格数或减少选择。');
+ if(size>36||size<4*s.n+pins.length)return report({error:'格数不足以容纳角色和固定卡，请调整当前可解锁格数。'});
  const full={...s,open:cells.map(()=>true)};
- const sets=roleSets(extra?full:s).filter(pos=>!extra||pos.flatMap(sq).filter(i=>!s.open[i]).length<=extra);
+ const sets=roleSets(extra?full:s).filter(pos=>!extra||locked.length+pos.flatMap(sq).filter(i=>!s.open[i]&&!locked.includes(i)).length<=extra);
  const pool=Object.keys(s.pick).map(Number).filter(id=>!seed.includes(id)),free=size-4*s.n-pins.length;
- if(!sets.length)return report({error:'没有能容纳所有角色的 2×2 区域，请增加可解锁格数或减少上阵人数。'});
+ if(!sets.length)return required.length?cellError('当前格数不能同时容纳所选格和角色的 2×2 位置，请增加格数或调整固定位置。'):report({error:'没有能容纳所有角色的 2×2 区域，请增加当前可解锁格数或减少上阵人数。'});
  const shopping=!!s.shop?.budgeted,limitPT=shopping?s.shop.pt:0;
  const costs=Object.fromEntries(Object.keys(s.pick).map(uid=>[uid,cardCost(s,uid)]));
  const pinnedCost=layoutCost(s,seed);
@@ -265,22 +271,22 @@ function solve(s,report){
    if(seen.has(key))continue;
    seen.add(key);
    const occupied=pos.flatMap(sq);
-   const room=extra-[...occupied,...pins].filter(i=>!s.open[i]).length;
+   const room=extra-locked.length-occupied.filter(i=>!s.open[i]&&!locked.includes(i)).length;
    if(room<0)continue;
    // Already open special cells are interchangeable. Enumerate only the
    // remaining locked ones and check that a connected unlock route exists.
    const seats=cells.filter(i=>special[i]&&!occupied.includes(i)&&!seed[i]);
-   const locked=seats.filter(i=>!s.open[i]);
-   const ready=seats.length-locked.length;
-   maxSpecial=Math.max(maxSpecial,must.length-missing.length+ready+Math.min(room,locked.length));
+   const optional=seats.filter(i=>!s.open[i]&&!anchors.includes(i));
+   const ready=seats.length-optional.length;
+   maxSpecial=Math.max(maxSpecial,must.length-missing.length+ready+Math.min(room,optional.length));
    const need=Math.max(0,missing.length-ready);
-   if(need>room||need>locked.length)continue;
+   if(need>room||need>optional.length)continue;
    if(!extra)return {pos,open:s.open};
    const chosen=[];
    function search(first){
-    if(chosen.length===need)return regions(s.open,pos,size,false,pins.concat(chosen)).next().value;
-    for(let i=first;i<=locked.length-(need-chosen.length);i++){
-     chosen.push(locked[i]);const open=search(i+1);chosen.pop();
+    if(chosen.length===need)return regions(s.open,pos,size,false,anchors.concat(chosen)).next().value;
+    for(let i=first;i<=optional.length-(need-chosen.length);i++){
+     chosen.push(optional[i]);const open=search(i+1);chosen.pop();
      if(open)return open
     }
    }
@@ -288,11 +294,13 @@ function solve(s,report){
    if(open)return {pos,open}
   }
  }
- const witness=constrained?firstFeasible():null;
+ const witness=constrained||required.length?firstFeasible():null;
+ if(required.length&&!witness)return cellError('已检查角色位置、固定卡、必激活特性和连通路径。请增加当前可解锁格数或减少限制。');
  if(constrained&&!witness){
   if(maxSpecial<must.length)return fail('需要 '+must.length+' 个特性格，当前格数和固定位置下最多可用 '+maxSpecial+' 个。普通格不能激活特性。');
-  return fail('已检查所有允许的角色位置、特性格和开格路径。可增加可解锁格数、解除固定位置或减少必选特性。')
+  return fail('已检查所有允许的角色位置、特性格和开格路径。可增加当前可解锁格数、解除固定位置或减少必选特性。')
  }
+ if(checkOnly)return report({feasible:true});
  // Copies with the same card and base stars are interchangeable during search.
  const buckets=new Map();
  for(const uid of pool){
@@ -325,7 +333,7 @@ function solve(s,report){
  function* layouts(){
   for(const pos of sets){
    if(!extra)yield {pos,open:s.open};
-   else for(const open of regions(s.open,pos,size,false,pins))yield {pos,open}
+   else for(const open of regions(s.open,pos,size,false,anchors))yield {pos,open}
   }
  }
  let capacity=sets.length*perLayout,exact=s.deep==='all'||capacity<=350000;
@@ -337,14 +345,21 @@ function solve(s,report){
    if(plans.length*perLayout>350000||plans.length>12000||performance.now()-start>budget*250){exact=false;break}
   }
   capacity=plans.length*perLayout;
-  if(!plans.length)return report({error:'按当前开格次数无法连通角色位，请增加可解锁格数。'})
+  if(!plans.length)return report({error:'按当前开格次数无法连通角色位，请增加当前可解锁格数。'})
  }else if(extra)capacity=0;
+ // Big exhaustive runs can spend hours in the first region. Find a useful
+ // incumbent across the whole board before traversing the complete tree.
+ let warming=s.deep==='all'&&sets.length*perLayout>350000;
+ const fallbackPlan=warming&&extra?layouts().next().value:null;
+ if(warming&&extra&&!fallbackPlan)return report({error:'按当前开格次数无法连通角色位，请增加当前可解锁格数。'});
  let bestCost=Infinity,backup,best=-1,bg,bp,n=0,rejected=0,then=performance.now(),bo,active=s.open,score=makeScorer(s);
+ let restarts=0,branches=0,lastBest=start,enumerated=0;
  function update(done=false){
   const now=performance.now();
   if(!bg||(!done&&now-then<200))return;
   const upper=stars&&done&&exact?Math.floor(best/10000):ceiling;
-  then=now;report({g:bg,pos:bp,open:bo,backup,n,best,done,exact,upper,capacity,elapsed:(now-start)/1000})
+  then=now;report({g:bg,pos:bp,open:bo,backup,n,best,done,exact:exact&&!warming,upper,capacity,elapsed:(now-start)/1000,
+   warming,restarts,branches,enumerated,stalled:(now-lastBest)/1000})
  }
  function trial(g,pos){
   const cost=shopping?layoutCost(s,g):0;
@@ -353,13 +368,13 @@ function solve(s,report){
    return -Infinity
   }
   const v=score(g,pos);
-  if(v>best||v===best&&cost<bestCost){bestCost=cost;best=v;bg=g.slice();bp=pos.slice();bo=active}
+  if(v>best||v===best&&cost<bestCost){lastBest=performance.now();bestCost=cost;best=v;bg=g.slice();bp=pos.slice();bo=active}
   if((++n&2047)===0)update();
   return v
  }
  // Keep an existing legal lineup as a baseline even while planning extra cells.
  if(valid(original)&&matchesInventory(s,s.grid)&&(stars||shopping||extra||s.grid.filter(Boolean).length===k+pins.length)&&s.grid.every((id,i)=>!id||original.open[i]&&!s.pos.some(p=>sq(p).includes(i)))){
-  if(extra)active=regions(original.open,s.pos,size).next().value;
+  if(extra)active=regions(original.open,s.pos,size,false,anchors).next().value;
   if(active)trial(s.grid,s.pos);
   active=s.open
  }
@@ -382,15 +397,17 @@ function solve(s,report){
   return (state>>>0)/4294967296
  }
  const rand=m=>Math.floor(rng()*m);
- if(exact){
+ function enumerate(){
   if(stars)groups.sort((a,b)=>cap(b[0])-cap(a[0]));
   const caps=groups.map(group=>cap(group[0]));
   for(const {pos,open} of plans||layouts()){
+   if((++enumerated&255)===0)update();
    active=open;
    if(constrained&&!needSeats(pos,open))continue;
    const spots=slots(pos,open),g=seed.slice();
    const used=groups.map(()=>0);
    function place(first,left,spent=pinnedCost,bound=fixedStars){
+    if((++branches&16383)===0)update();
     if(stars&&bg){
      let high=bound,need=left;
      for(let j=0;need&&j<groups.length;j++){
@@ -415,7 +432,8 @@ function solve(s,report){
    }
    for(let count=k;count>=minimum;count--)place(0,count)
   }
- }else{
+ }
+ if(!exact||warming){
   const shuffle=a=>{for(let i=a.length-1;i>0;i--){let j=rand(i+1);[a[i],a[j]]=[a[j],a[i]]}return a};
   // One representative per distinct board geometry, ranked by the active objective.
   const elite=[],limit=16;
@@ -423,7 +441,7 @@ function solve(s,report){
   // Sample several legal starts without excluding lower-link arrangements.
   const triangle=s.n===3&&boards[s.board].name==='三角进攻';
   const edges=cells.map(p=>cells.filter(i=>!sq(p).includes(i)&&areas[i][3].some(j=>sq(p).includes(j))));
-  const starts=stars&&budget>=1?starStarts(s,sets,size,pins,edges,triangle,start+budget*100):[];
+  const starts=stars&&budget>=1?starStarts(s,sets,size,anchors,edges,triangle,start+budget*100):[];
   if(stars&&budget>=1)ceiling=spatialBound(s,sets,size,pins,costs,limitPT,ceiling,start+budget*180);
   function shared(pos){
    const links=new Uint8Array(36);
@@ -433,7 +451,9 @@ function solve(s,report){
    for(const i of cells)if(links[i]>=2){if(s.open[i])count++;else optional++}
    return count+Math.min(room,optional)
   }
-  let rounds=0,stale=0,local;
+  let rounds=0,stale=0,local,nextReset=start+3000;
+  const deep=budget>3;
+  let tour=[],cursor=0;
   function visit(g,pos){
    const v=trial(g,pos);
    if(!local||v>local.v)local={v,g:g.slice(),pos,open:active};
@@ -453,14 +473,25 @@ function solve(s,report){
   if(bg)retain({v:best,g:bg,pos:bp,open:bo});
   while(performance.now()-start<budget*1000||!bg){
    if(stars&&bg&&Math.floor(best/10000)===ceiling)break;
+   // A fresh population can explore a different basin without competing
+   // against the previous top 16. Keep the global winner separately.
+   if(deep&&performance.now()>=nextReset&&performance.now()-lastBest>=2000){
+    elite.length=0;restarts++;stale=0;
+    nextReset=performance.now()+2500
+   }
    const prior=best;
    local=null;
    // Reserve independent restarts even when a very good early solution exists.
-   const opening=rounds<starts.length*4?starts[rounds%starts.length]:null;
+   const opening=!restarts&&rounds<starts.length*4?starts[rounds%starts.length]:null;
    const parent=elite.length&&!opening&&rounds%4&&stale%40<32?elite[Math.floor(rng()**2*elite.length)]:null;
+   const explore=!parent&&restarts%2===1;
    let pos=parent?parent.pos:sets[rand(sets.length)];
+   if(explore){
+    if(cursor>=tour.length){tour=shuffle(sets.slice());cursor=0}
+    pos=tour[cursor++]
+   }
    if(opening)pos=opening.pos;
-   else if(!parent&&triangle&&rounds%12!==8){
+   else if(!parent&&!explore&&triangle&&rounds%12!==8){
     let rank=shared(pos);
     for(let j=0;j<16;j++){
      const candidate=sets[rand(sets.length)],v=shared(candidate);
@@ -480,21 +511,21 @@ function solve(s,report){
     else if(parent&&mode===1)active=parent.open;
     else{
      // Keep part of a successful region, then regrow the rest around roles and pins.
-     const fixed=pins.slice();
+     const fixed=anchors.slice();
      if(parent&&mode===2){
-      const movable=shuffle(cells.filter(i=>parent.open[i]&&!s.open[i]&&!pins.includes(i)&&!pos.some(p=>sq(p).includes(i))));
+      const movable=shuffle(cells.filter(i=>parent.open[i]&&!s.open[i]&&!anchors.includes(i)&&!pos.some(p=>sq(p).includes(i))));
       fixed.push(...movable.slice(1+rand(3)))
      }
-     if(!parent&&triangle&&rounds%12!==8){
+     if(!parent&&!explore&&triangle&&rounds%12!==8){
       const used=pos.flatMap(sq);
-      const sharedCells=shuffle(cells.filter(i=>!s.open[i]&&!used.includes(i)&&!pins.includes(i)&&pos.filter(p=>edges[p].includes(i)).length>=2));
-      const room=extra-[...used,...pins].filter(i=>!s.open[i]).length;
+      const sharedCells=shuffle(cells.filter(i=>!s.open[i]&&!used.includes(i)&&!anchors.includes(i)&&pos.filter(p=>edges[p].includes(i)).length>=2));
+      const room=extra-locked.length-used.filter(i=>!s.open[i]&&!locked.includes(i)).length;
       fixed.push(...sharedCells.slice(0,Math.max(0,room)))
      }
      const open=regions(s.open,pos,size,true,fixed,rng).next().value;
      if(open)active=open;
      else if(parent){pos=parent.pos;active=parent.open}
-     else {const plan=plans[rand(plans.length)];pos=plan.pos;active=plan.open}
+     else {const plan=fallbackPlan||plans[rand(plans.length)];pos=plan.pos;active=plan.open}
     }
    }
    let seats;
@@ -530,6 +561,18 @@ function solve(s,report){
    let value=visit(g,pos);
    const steps=occupied.length?60+18*occupied.length:0;
    for(let t=0;t<steps;t++){
+    // Move three copies in one proposal, crossing barriers where both
+    // intermediate swaps would lose stars or violate a mandatory trait.
+    if(restarts&&occupied.length>=3&&t%6===0){
+     const i=occupied[rand(occupied.length)],j=occupied[rand(occupied.length)],h=occupied[rand(occupied.length)];
+     if(i!==j&&j!==h&&i!==h){
+      const a=g[i],b=g[j],c=g[h];g[i]=b;g[j]=c;g[h]=a;
+      const v=visit(g,pos);
+      if(v>=value||rng()<Math.exp((v-value)/(10000*(.02+8*(1-t/steps)**2))))value=v;
+      else{g[i]=a;g[j]=b;g[h]=c}
+      continue
+     }
+    }
     const ai=rand(occupied.length),i=occupied[ai],outside=rest.length&&rng()<.32,j=outside?rand(rest.length):spots[rand(spots.length)];
     if(!outside&&j===i)continue;
     const old=g[i],target=outside?rest[j]:g[j];
@@ -561,7 +604,7 @@ function solve(s,report){
    if(extra&&size<36&&local.v>=(elite[limit-1]?.v??0)){
     const base=local;
     for(const i of occupied){
-     if(s.open[i])continue;
+     if(s.open[i]||anchors.includes(i))continue;
      const candidate=base.g.slice(),id=candidate[i];candidate[i]=0;
      for(const j of cells)if(canUnlock(base.open,j)){
       candidate[j]=id;
@@ -591,8 +634,12 @@ function solve(s,report){
   const alt=elite.find(e=>e.pos.join()!==bp.join()||e.open.some((v,i)=>v!==bo[i]));
   if(alt)backup={g:alt.g,pos:alt.pos,open:alt.open}
  }
+ if(exact){
+  warming=false;
+  enumerate()
+ }
  if(!bg&&constrained)return fail("未找到符合条件的布局。");
- if(!bg)return report({error:'没有符合开格顺序及固定位置的排布，请增加可解锁格数。'});
+ if(!bg)return report({error:'没有符合开格顺序及固定位置的排布，请增加当前可解锁格数。'});
  update(true)
 }
-onmessage=e=>solve(e.data,d=>postMessage(d));
+onmessage=e=>solve(e.data,d=>postMessage(d),e.data.checkOnly===true);
