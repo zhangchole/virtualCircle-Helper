@@ -87,5 +87,5 @@
 <section id="pickerStock" aria-label="库存放置区"><div class="line"><b id="stockHeading">当前库存</b><span id="pickerCount"></span></div><div id="stockList"></div></section>
 </div><div id="pickerHint" role="status"></div>
 </dialog>
-<aside id="roleTip" role="tooltip" hidden></aside><dialog id="dialog"><button class="close" onclick="$('dialog').close()">×</button><div id="content"></div></dialog><div id="toast" role="status"></div>
+<aside id="updateBanner" class="releaseBox" role="status" hidden></aside><aside id="roleTip" role="tooltip" hidden></aside><dialog id="dialog"><button class="close" onclick="$('dialog').close()">×</button><div id="content"></div></dialog><div id="toast" role="status"></div>
 <script id="data">/*DATA*/</script><script id="attributes">/*ATTRIBUTES*/</script><script id="rosterData">/*ROSTER*/</script><script id="roleCode">/*PANEL*/</script><script id="fit">/*FIT*/</script><script id="engine">/*ENGINE*/</script><script type="text/plain" id="worker">/*SOLVER*/</script><script>/*SCAN*/</script><script>/*APP*/</script></body></html>

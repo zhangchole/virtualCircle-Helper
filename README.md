@@ -1,6 +1,6 @@
 # 虚环 · 芯盒排布助手
 
-**v0.1.0** · [在线试用](https://zhangchole.github.io/virtualCircle-Helper/) · [下载单文件版](https://github.com/zhangchole/virtualCircle-Helper/raw/refs/heads/main/docs/index.html) · [反馈问题](https://github.com/zhangchole/virtualCircle-Helper/issues)
+**v0.2.0** · [下载离线包](https://zhangchole.github.io/virtualCircle-Helper/offline.zip) · [在线试用](https://zhangchole.github.io/virtualCircle-Helper/) · [下载单文件版](https://github.com/zhangchole/virtualCircle-Helper/raw/refs/heads/main/docs/index.html) · [反馈问题](https://github.com/zhangchole/virtualCircle-Helper/issues)
 
 这是玩家制作的**非官方**排布工具，与《虚环》官方没有隶属、合作或授权关系。你告诉它自己有哪些角色、心得卡和空格，它帮你规划下一格开在哪里、每张卡放在哪里。
 
@@ -76,6 +76,8 @@
 同类玩家工具也可以看看 [Kira-Queen7 / VCircle_CoreBox_Helper](https://github.com/Kira-Queen7/VCircle_CoreBox_Helper)。
 
 ## 本地使用与开发
+
+离线版启动时默认向 GitHub Pages 请求 version.json，不上传阵容、截图或配置。可在「公告与指南」关闭自动检查或手动检查。断网不影响使用。发布新版时先更新 docs/version.json，再运行构建脚本生成网页与离线包。
 
 下载仓库后双击 `docs/index.html` 即可离线使用。网页无需安装依赖。修改 `src/` 后在仓库根目录运行以下命令，用 Node.js 测试，再用 Python 3 生成单文件网页。
 

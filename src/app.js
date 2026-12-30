@@ -1313,7 +1313,7 @@ function applyLayout(entry){
  if(!next)return toast('当前配置已变化，无法应用这个方案');
  before();s=next;action='move';render();$('progress').textContent='已应用历史方案 · 可撤销'
 }
-const appVersion='v0.1.0';
+const appVersion='/*VERSION*/';
 const feedbackLinks='<a href="https://space.bilibili.com/110928358" target="_blank" rel="noopener noreferrer">B 站主页</a><a href="https://github.com/zhangchole/virtualCircle-Helper" target="_blank" rel="noopener noreferrer">GitHub 仓库</a><a href="https://github.com/zhangchole/virtualCircle-Helper/issues" target="_blank" rel="noopener noreferrer">提交 Issue</a>';
 const feedbackNote='<p class="feedbackNote">如果你的手动排布效果更好，欢迎从顶部「导入 / 导出」导出配置，连同手动排布截图通过 B 站私信或 GitHub Issue 发给我。每一次反馈都能帮助改进算法。</p><div class="contactLinks">'+feedbackLinks+'</div>';
 function planCards(){
@@ -1330,8 +1330,61 @@ function continuePlan(){
  if(!poolMode())return toast('请先选择一种规划模式');
  $('dialog').close();run()
 }
+// Offline update checks read data only. Never use remote links or HTML from the manifest.
+const releaseSite='https://zhangchole.github.io/virtualCircle-Helper/';
+let autoUpdate=true,latestRelease=null,updateRequest=null;
+try{autoUpdate=localStorage.getItem('virtualring.autoUpdate')!=='0'}catch{}
+function versionNumber(v){
+ if(typeof v!=='string'||!/^v[0-9]{1,5}\.[0-9]{1,5}\.[0-9]{1,5}$/.test(v))throw Error();
+ return v.slice(1).split('.').reduce((a,b)=>a*100000+Number(b),0)
+}
+function releaseBox(){
+ if(!latestRelease)return '';
+ return '<strong>发现新版 '+latestRelease.version+'</strong><ul>'+latestRelease.notes.map(n=>'<li>'+esc(n)+'</li>').join('')+'</ul><div><a href="'+releaseSite+'offline.zip?v='+latestRelease.version+'" download>下载新版 ZIP</a><button onclick="skipRelease()">跳过此版本</button></div>'
+}
+function displayRelease(){
+ const html=releaseBox();
+ for(const id of ['updateBanner','guideRelease','startRelease']){
+  const el=$(id);
+  if(el){el.innerHTML=html;el.hidden=!html}
+ }
+}
+function skipRelease(){
+ try{localStorage.setItem('virtualring.skipped',latestRelease.version)}catch{}
+ latestRelease=null;displayRelease()
+}
+function preferUpdates(on){
+ autoUpdate=on;
+ try{localStorage.setItem('virtualring.autoUpdate',on?'1':'0')}catch{}
+ if(!on){updateRequest?.abort();latestRelease=null;displayRelease()}
+}
+async function checkUpdates(manual=false){
+ if(!manual&&!autoUpdate)return;
+ const status=manual&&$('updateStatus');
+ if(status)status.textContent='正在检查…';
+ updateRequest?.abort();
+ const ctl=updateRequest=new AbortController();
+ const timeout=setTimeout(()=>ctl.abort(),6000);
+ try{
+  const response=await fetch(releaseSite+'version.json',{credentials:'omit',cache:'no-store',referrerPolicy:'no-referrer',signal:ctl.signal});
+  if(!response.ok)throw Error();
+  const data=await response.json();
+  if(updateRequest!==ctl||!manual&&!autoUpdate)return;
+  const newer=versionNumber(data.version)>versionNumber(appVersion);
+  if(!Array.isArray(data.notes)||!data.notes.every(n=>typeof n==='string'))throw Error();
+  try{if(!manual&&localStorage.getItem('virtualring.skipped')===data.version)return}catch{}
+  latestRelease=newer?{version:data.version,notes:data.notes.slice(0,5).map(n=>n.slice(0,150))}:null;
+  displayRelease();
+  if(status)status.textContent=newer?'':'当前已是最新版本。'
+ }catch{
+  if(status&&updateRequest===ctl)status.textContent='暂时无法检查更新，请稍后重试。离线排布不受影响。'
+ }finally{clearTimeout(timeout);if(updateRequest===ctl)updateRequest=null}
+}
 function showGuide(){
  modal(`<section class="usageGuide"><div class="guideHeading"><h3>公告与使用指南 <small class="appVersion">${appVersion}</small></h3><button onclick="showStart()">重新查看开局提示</button></div>
+ <div class="updateTools"><button onclick="checkUpdates(true)">检查更新</button><label><input type="checkbox" ${autoUpdate?'checked':''} onchange="preferUpdates(this.checked)">离线版启动时自动检查更新</label></div>
+ <p>仅向 GitHub Pages 请求版本清单，不上传配置或截图。<span id="updateStatus" role="status"></span></p>
+ <div class="releaseBox" id="guideRelease" ${latestRelease?'':'hidden'}>${releaseBox()}</div>
  ${feedbackNote}<h4>搜索建议 · 先试 3 秒，想深入再选 60 秒</h4>
  <p>建议先用「快速 · 3 秒」。想多试几种摆法，可以保存满意的方案，再重置并多跑几次。也可以直接选「深入 · 60 秒」，尝试更大范围的局部重排。多次搜索可能得到相同结果。</p>
  <p>目前不优先推荐 15 秒和强制穷举。15 秒有时比快排多等一会儿，星数却没变。强制穷举适合验证小规模排布，组合多时可能耗时很久。想提前结束可点「停止搜索」，保留已找到的最佳方案。</p>
@@ -1533,7 +1586,7 @@ bindPanel();
 leftView(false);rightView(false);render();
 function showStart(){
  modal(`<section class="start-notice">
- <h3>自动排布设置</h3>
+ <h3>自动排布设置</h3><div class="releaseBox" id="startRelease" ${latestRelease?'':'hidden'}>${releaseBox()}</div>
  <section aria-labelledby="goalHeading">
   <h4 id="goalHeading"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1"/></svg>排布目标</h4>
   <div class="goalChoices">
@@ -1648,3 +1701,4 @@ try{
  const savedTrace=JSON.parse(localStorage.getItem(traceKey));
  if(savedTrace){validateFrame(savedTrace.input);if(savedTrace.result)validateFrame(savedTrace.result);trace=savedTrace}
 }catch{}
+if(typeof location!=='undefined'&&location.protocol==='file:'&&typeof fetch==='function'&&typeof AbortController==='function')checkUpdates();
