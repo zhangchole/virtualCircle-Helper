@@ -2484,9 +2484,55 @@ async function cardModels(){
   const src=getComputedStyle(el).getPropertyValue('--image').match(/data:image[^"')]+/)[0];el.remove();
   const im=new Image();im.src=src;await im.decode();
   const {w,h,data}=scanPixels(im);
-  return {id:+id,shape:scanShape(w,h,(x,y)=>data[(y*w+x)*4+3]>120)}
+  return {id:+id,ratio:w/h,shape:scanShape(w,h,(x,y)=>data[(y*w+x)*4+3]>120)}
  }));
  return scanTemplates
+}
+// Compare visible name strips within this screenshot, without assuming a font.
+function cardNameShape({x,y,side},w,d){
+ let left=side,right=0,top=side,bottom=0;
+ const ink=(i,j)=>{
+  const p=4*((y+j)*w+x+i);
+  return Math.max(d[p],d[p+1],d[p+2])<155
+ };
+ for(let j=1;j<side*.19;j++)for(let i=1;i<side-1;i++)if(ink(i,j)){
+  left=Math.min(left,i);right=Math.max(right,i);
+  top=Math.min(top,j);bottom=Math.max(bottom,j)
+ }
+ if(right-left<side*.35||bottom-top<side*.09)return null;
+ const width=right-left+1,height=bottom-top+1;
+ const pixels=[];
+ for(let j=0;j<height;j++)for(let i=0;i<width;i++)if(ink(left+i,top+j))pixels.push([i,j]);
+ return {width,height,pixels,ink:(i,j)=>i>=0&&j>=0&&i<width&&j<height&&ink(left+i,top+j)}
+}
+function matchCardNames(a,b){
+ if(Math.abs(a.width-b.width)>2||Math.abs(a.height-b.height)>2)return 0;
+ let best=0;
+ for(let dy=-2;dy<=2;dy++)for(let dx=-2;dx<=2;dx++){
+  let shared=0;
+  for(const [i,j] of a.pixels)if(b.ink(i+dx,j+dy))shared++;
+  best=Math.max(best,2*shared/(a.pixels.length+b.pixels.length))
+ }
+ return best
+}
+function resolveCoveredCards(boxes,w,d){
+ const references=boxes.filter(b=>!b.paid&&!b.glow&&b.score>=.44&&b.gap>=.035);
+ for(const box of boxes){
+  if(!box.overlay||box.gap>=.09)continue;
+  const name=cardNameShape(box,w,d);
+  if(!name)continue;
+  const candidates=new Map();
+  for(const ref of references){
+   const a=cards[box.id],b=cards[ref.id];
+   if(a.rank!==b.rank||a.tag!==b.tag||Math.abs(ref.side-box.side)>box.side*.08)continue;
+   const other=cardNameShape(ref,w,d);
+   if(other)candidates.set(ref.id,Math.max(candidates.get(ref.id)||0,matchCardNames(name,other)))
+  }
+  const ranked=[...candidates].sort((a,b)=>b[1]-a[1]);
+  if(ranked[0]?.[1]>=.75&&ranked[0][1]-(ranked[1]?.[1]||0)>.1){
+   box.id=ranked[0][0]
+  }
+ }
 }
 async function scanCards({w,h,data:d}){
  let anchor;
@@ -2588,11 +2634,33 @@ async function scanCards({w,h,data:d}){
     return best
    }
    const matches=templates.filter(m=>cards[m.id].rank===rank&&cards[m.id].tag===tag).map(m=>[m.id,similarity(m)]).sort((a,b)=>b[1]-a[1]);
+   // The badge cuts off the silhouette. Align the full template using its
+   // original proportions and compare only pixels visible on this card.
+   if(overlay&&!priceStrip&&matches.length>1&&matches[0][1]-matches[1][1]<.09){
+    const aligned=templates.filter(m=>cards[m.id].rank===rank&&cards[m.id].tag===tag).map(m=>{
+     let best=0;
+     for(let scale=50;scale<=88;scale+=4)for(let cx=46;cx<=54;cx+=4)for(let cy=36;cy<=52;cy+=4){
+      let ink=0,shared=0;
+      for(let k=0;k<576;k++){
+       const i=Math.round(side*(cx+scale*((k%24+.5)/24-.5))/100);
+       const j=Math.round(side*(-cy+scale*((Math.floor(k/24)+.5)/24-.5)/m.ratio)/100);
+       if(i<0||i>=side||j>=0||j<-.79*side||covered(i,j)||i>side*.625&&j<-.39*side||i<side*.29&&j<-.515*side)continue;
+       const pixel=dark(i,j)?1:0;
+       ink+=pixel+m.shape.a[k];
+       shared+=pixel*m.shape.a[k]
+      }
+      best=Math.max(best,2*shared/(ink||1))
+     }
+     return [m.id,best]
+    }).sort((a,b)=>b[1]-a[1]);
+    if(aligned[0][1]>=.5&&aligned[0][1]-aligned[1][1]>.08)matches.splice(0,matches.length,...aligned)
+   }
    if(!matches.length||matches[0][1]<.37)continue;
    if(priceStrip&&(!anchor||l<anchor.x))anchor={x:l,side};
-   boxes.push({glow,paid:priceStrip||overlay,x:l,y,side,id:matches[0][0],score:matches[0][1],gap:matches[0][1]-(matches[1]?.[1]||0)})
+   boxes.push({glow,overlay:overlay&&!priceStrip,paid:priceStrip||overlay,x:l,y,side,id:matches[0][0],score:matches[0][1],gap:matches[0][1]-(matches[1]?.[1]||0)})
   }
  }
+ resolveCoveredCards(boxes,w,d);
  if(anchor){
   const votes=[100,110,140,170,180].map(t=>scanPT(w,h,d,anchor,t)).filter(Boolean);
   const weight=v=>votes.filter(u=>u.total===v.total).length*10+votes.filter(u=>u.spent===v.spent).length;
