@@ -393,7 +393,7 @@ async function scanCards({w,h,data:d}){
 }
 
 let scanVersion=0;
-function openScan(k=null){
+function openScan(k=null,draft=null){
  const statsMode=k!==null;
  const label=statsMode?esc(teamNames()[k])+' · 识别属性':'识别心得卡';
  const note=statsMode?'请截取未加成面板，保留养成属性和四个彩色对抗图标。只读主数值，不叠加绿色括号。':'请保留右上角图标、底部色条和交易金额。商店只识别完整卡图，卡面或价格栏被截断时默认跳过。';
@@ -401,7 +401,7 @@ function openScan(k=null){
   <label><input type="radio" name="stockMode" checked>追加库存<small>全部新增，适合分批截图</small></label>
   <label><input type="radio" name="stockMode" id="fillStock">补齐库存<small>只补缺少的数量，适合重扫</small></label></div>`;
  const version=++scanVersion;
- modal('<section id="reader"><h3>'+label+'</h3>'+importMode+'<p>'+note+'</p>'+(statsMode?'':'<p class="advancedWarning"><strong>免费卡提醒</strong>　目前无法识别商店中的免费卡。若星瞳的「大厂人设」使卡牌免费，建议先买入再截图，避免误计购买费用。</p>')+'<input hidden id="shotFile" type="file" accept="image/png,image/jpeg,image/webp"><button id="dropShot">选择截图 · 拖入图片或按 Ctrl + V</button><p id="scanMsg" role="status">仅在本机识别，确认前不会修改阵容。</p><div id="review"></div></section>');
+ modal('<section id="reader"><h3>'+label+'</h3>'+importMode+(!statsMode&&(s.relayOpening?.length||s.relayEnabled!==false&&Object.keys(s.relay||{}).length)?'<p class="advancedWarning"><strong>中继空间测试中</strong>　开启后识图可能重复或漏算同名卡，请核对开局卡勾选和新增张数。</p>':'')+'<p>'+note+'</p>'+(statsMode?'':'<p class="advancedWarning"><strong>免费卡提醒</strong>　目前无法识别商店中的免费卡。若星瞳的「大厂人设」使卡牌免费，建议先买入再截图，避免误计购买费用。</p>')+'<input hidden id="shotFile" type="file" accept="image/png,image/jpeg,image/webp"><button id="dropShot">选择截图 · 拖入图片或按 Ctrl + V</button><p id="scanMsg" role="status">仅在本机识别，确认前不会修改阵容。</p><div id="review"></div></section>');
  const dialog=$('dialog'),target=$('dropShot'),file=$('shotFile');
  let current=0;
  async function loadShot(blob){
@@ -430,11 +430,23 @@ function openScan(k=null){
  document.addEventListener('paste',paste);
  function closeReader(){
   if(dialog.open&&version===scanVersion)return;
+  disposeReader()
+ }
+ function disposeReader(){
   dialog.removeEventListener('close',closeReader);
   document.removeEventListener('paste',paste);
   if(version===scanVersion){scanVersion++;dialog.ondrop=dialog.ondragover=null;$('reader')?.remove()}
  }
- dialog.addEventListener('close',closeReader)
+ dialog.addEventListener('close',closeReader);
+ if(draft){
+  const back=document.createElement('button');
+  back.textContent='返回基础属性';
+  back.onclick=()=>{
+   disposeReader();
+   editBase(k,draft)
+  };
+  $('reader').append(back)
+ }
 }
 function scanPreview(el,px,x,y,w,h){
  const c=document.createElement('canvas');c.width=Math.round(w);c.height=Math.round(h);
@@ -463,8 +475,22 @@ function reviewCards(px,hits){
 
  const pt=hits.pt;
  $('review').innerHTML='<div class="scanBudget"><select aria-label="规划模式" id="scanCost">'+poolOptions()+'</select><label id="scanMoney">总预算 PT <input id="ptInput" type="number" min="0" value="'+(pt?.total??s.shop?.pt??'')+'"></label></div>'+
-  '<div id="shotCount"></div><div id="scanRows"></div><div id="shopError" role="alert"></div><button id="applyShot" class="primary">确认导入</button>';
+  '<div id="shotCount"></div><div id="relayMatch"></div><div id="scanRows"></div><div id="shopError" role="alert"></div><button id="applyShot" class="primary">确认导入</button>';
  const rows=$('scanRows');
+ const includeOpening=new Map();
+ function openingMatches(list,fill){
+  const panel=$('relayMatch');
+  const ids=(s.relayOpening||[]).filter(id=>s.pick[id]&&list.some(o=>!o.paid&&o.id===id));
+  panel.hidden=fill||!ids.length;
+  if(panel.hidden)return [];
+  panel.innerHTML='<b>截图中包含已入库的开局中继卡？</b><p>勾选后，同名库存卡少追加一张。若只截了新卡，请取消勾选。</p>'+
+   ids.map(id=>'<label><input type="checkbox" data-opening="'+id+'" '+(includeOpening.get(id)===false?'':'checked')+'>'+esc(cards[id].name)+' · 等级 '+s.pick[id]+'</label>').join('');
+  return ids.filter(id=>includeOpening.get(id)!==false)
+ }
+ $('relayMatch').onchange=e=>{
+  includeOpening.set(+e.target.dataset.opening,e.target.checked);
+  count()
+ };
  function entries(){
   return Array.from(rows.children,row=>({id:+row.querySelector('select').value,paid:row.querySelector('.origin').value==='1'})).filter(o=>o.id)
  }
@@ -473,8 +499,11 @@ function reviewCards(px,hits){
   $('scanMoney').hidden=!enabled;
   const n=list.filter(o=>o.paid).length;
   $('shotCount').textContent='库存卡 '+(list.length-n)+' 张 · 商品卡 '+n+' 张'+(enabled?(pt?'　交易 '+pt.spent+'/'+pt.total+' PT':'　未读到 PT，请核对预算'):$('scanCost').value!=='free'?'　商品卡暂存':'　所有卡均免费参与');
-  const next=planInventory(list,false,null,$('fillStock').checked);
+  const fill=$('fillStock').checked;
+  const matched=openingMatches(list,fill);
+  const next=planInventory(list,false,null,fill,s.shop?.prices,matched);
   const added=Object.keys(next.pick).length-Object.keys(s.pick).length;
+  if(matched.length)$('shotCount').textContent+=' · 已扣除 '+matched.length+' 张开局中继卡';
   $('applyShot').textContent='确认导入 · 新增 '+added+' 张';
   $('applyShot').disabled=!list.length
  }
@@ -496,7 +525,8 @@ function reviewCards(px,hits){
  $('applyShot').onclick=()=>{
   const budgeted=$('scanCost').value==='shop',raw=$('ptInput').value;
   try{
-   const next=planInventory(entries(),budgeted,raw===''?null:+raw,$('fillStock').checked);
+   const list=entries(),fill=$('fillStock').checked;
+   const next=planInventory(list,budgeted,raw===''?null:+raw,fill,s.shop?.prices,openingMatches(list,fill));
    next.shop.unset=!$('scanCost').value;next.shop.only=next.shop.unset||$('scanCost').value==='stock';next.shop.sell=budgeted&&!!s.shop?.sell;if(!allowPool(next.shop))return;before();Object.assign(s,next);applyPool();$('dialog').close();if(budgeted)leftView(true);showPicks();draw()
   }catch(e){$('shopError').textContent=e.message}
  }
@@ -533,16 +563,24 @@ function priceLabel(uid,shop){
  const price=shop?.budgeted?offerPrice(uid,shop):0;
  return price?price+' PT':'免费'
 }
-function planInventory(list,budgeted,pt,fill=false,prices=s.shop?.prices){
+function planInventory(list,budgeted,pt,fill=false,prices=s.shop?.prices,matched=s.relayOpening||[]){
  if((budgeted||pt!==null)&&(!Number.isSafeInteger(pt)||pt<0))throw Error('请输入非负整数 PT 总预算。');
  const pick={...s.pick},offers={...s.shop?.offers};
- for(const key in cards)for(const paid of [false,true]){
-  const id=+key,existing=copies(id).filter(uid=>!!offers[uid]===paid).length;
-  const count=list.filter(o=>o.paid===paid&&o.id===id).length;
-  for(let i=fill?existing:0;i<count;i++){
-   let uid=id;while(pick[uid])uid+=100000;
-   pick[uid]=1;if(paid)offers[uid]=true
+ const pending=new Set(matched.filter(id=>pick[id]&&!offers[id]));
+ const remaining=new Map();
+ if(fill)for(const uid of Object.keys(s.pick)){
+  const key=baseId(uid)+':'+!!offers[uid];
+  remaining.set(key,(remaining.get(key)||0)+1)
+ }
+ for(const {id,paid} of list){
+  const key=id+':'+!!paid;
+  if(!fill&&!paid&&pending.delete(id))continue;
+  if(remaining.get(key)>0){
+   remaining.set(key,remaining.get(key)-1);continue
   }
+  let uid=id;while(pick[uid])uid+=100000;
+  pick[uid]=1;
+  if(paid)offers[uid]=true
  }
  return {shop:{budgeted,pt,offers,prices},pick}
 }

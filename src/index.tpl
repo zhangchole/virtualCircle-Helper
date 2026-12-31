@@ -5,15 +5,14 @@
 -->
 <head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>虚环 · 芯盒排布助手</title><style>/*CSS*/</style></head>
 <body>
-<header><div class="wrap top"><h1 class="brand"><svg width="37" height="37" viewBox="0 0 40 40"><path fill="#6538eb" d="M1 11 20 0l19 11-19 11zM1 16l16 9v14L1 30zM39 16l-16 9v14l16-9z"/><path fill="white" d="m12 11 8-5 8 5-8 5z"/></svg><div>虚环 <span>/</span> 芯盒排布助手</div></h1><button id="guide" aria-haspopup="dialog" onclick="showGuide()">公告与指南</button><button id="advanced" aria-haspopup="dialog" onclick="advancedOptions()">高级选项</button><button onclick="configMenu()" aria-haspopup="dialog">导入 / 导出</button><div class="topShop"><label for="budgetToggle">规划模式：</label><select required id="budgetToggle" aria-label="规划模式" onchange="changePool(this.value)"><option value="" disabled>请选择</option><option value="stock">仅库存卡</option><option value="free">全部免费</option><option value="shop">商店规划</option></select><button id="topPT" hidden title="预计花费 / 总预算 · 点击查看商店" onclick="leftView(true)"></button></div><button id="newRound" aria-haspopup="dialog" onclick="confirmNewRound()">新一局</button></div></header>
+<header><div class="wrap top"><h1 class="brand"><svg width="37" height="37" viewBox="0 0 40 40"><path fill="#6538eb" d="M1 11 20 0l19 11-19 11zM1 16l16 9v14L1 30zM39 16l-16 9v14l16-9z"/><path fill="white" d="m12 11 8-5 8 5-8 5z"/></svg><div>虚环 <span>/</span> 芯盒排布助手</div><small id="buildInfo"></small></h1><a class="headerLink" href="https://www.bilibili.com/video/BV1Tu1fz3Ee2" target="_blank" rel="noopener noreferrer">B 站演示</a><a class="headerLink" href="https://github.com/zhangchole/virtualCircle-Helper/issues" target="_blank" rel="noopener noreferrer">反馈问题</a><button id="guide" aria-haspopup="dialog" onclick="showGuide()">公告与指南</button><button id="advanced" aria-haspopup="dialog" onclick="advancedOptions()">高级选项</button><button id="configButton" onclick="configMenu()" aria-haspopup="dialog">导入 / 导出</button><div class="topShop"><label for="budgetToggle">规划模式：</label><select required id="budgetToggle" aria-label="规划模式" onchange="changePool(this.value)"><option value="" disabled>请选择</option><option value="stock">仅库存卡</option><option value="free">全部免费</option><option value="shop">商店规划</option></select><button id="topPT" hidden title="预计花费 / 总预算 · 点击查看商店" onclick="leftView(true)"></button></div><button id="newRound" aria-haspopup="dialog" onclick="confirmNewRound()">新一局</button></div></header>
 <main class="wrap">
 <div class="layout">
 <section class="left pane">
 <div class="sideTabs"><button id="teamTab" onclick="leftView(false)">阵容设置</button><button id="marketTab" onclick="leftView(true)">心得图鉴</button></div>
 <div id="market" hidden>
 <div class="filters">
-<div class="stockSettings">
-<button class="scanAction" onclick="openScan()">识别截图</button></div>
+<p id="atlasHint">您可以点击或者拖动，将对应心得卡加入牌库。</p>
 <div id="marketActions"><button class="primary" onclick="browseCards(true)">＋ 添加商品卡</button><button onclick="clearSide(true)">清空商品</button></div>
 <div id="shopBill" hidden>
 <div class="budgetLine"><label>总预算 <span class="ptField"><input id="balancePT" type="number" min="0" onchange="changeBudget(this)"> PT</span></label><b id="remainingPT" aria-live="polite"></b></div>
@@ -24,7 +23,7 @@
 <div id="atlasFilters"><input type="search" id="atlasSearch" placeholder="搜索卡名" aria-label="图鉴搜索卡名" oninput="drawAtlas()"><div id="atlasTypes"></div><div id="atlasRanks"></div></div>
 </div>
 <div class="shelfTitle"><b id="marketName"></b><small id="marketCount"></small></div>
-<div id="goods" class="catalog"></div><div class="note" id="marketHint"></div></div>
+<div id="goods" class="catalog"></div><div class="note" id="marketHint">拖入棋盘试购 · 拖回商店取消购买</div></div>
 <div class="body" id="teamEditorPane">
 <div class="teamEditor"><div class="presetRow"><label>芯盒预设</label><div id="presets"></div></div>
 <div class="line"><label>队伍成员</label><small id="teamCount"></small></div>
@@ -39,7 +38,7 @@
 </div></div></section>
 <section class="center">
 <div class="planner">
-<div class="boardtools"><div class="seg"><button id="move" onclick="mode('move')">移动</button><button id="pin" onclick="mode('pin')" title="点选角色或心得卡，固定或解除固定">固定位置</button></div><button onclick="resetBoard()" title="按高级选项重置棋盘">重置</button><button onclick="undo()" id="undo">撤销</button><div class="unlockSetup" id="unlockSetup"><div><label for="expand">可解锁格数</label><div id="expandNote" hidden></div></div><input id="expand" type="number" min="0" max="36" placeholder="0" aria-describedby="expandNote"></div></div>
+<div class="boardtools"><div class="seg"><button id="move" onclick="mode('move')">移动</button><button id="pin" onclick="mode('pin')" title="点选角色或心得卡，固定或解除固定">固定位置</button></div><button onclick="resetBoard()" title="按高级选项重置棋盘">重置</button><button onclick="undo()" id="undo">撤销</button><div class="unlockSetup" id="unlockSetup"><div><label for="expand">可解锁格数</label><div id="expandNote" hidden></div></div><span class="stepper"><button type="button" aria-label="减少可解锁格数" onclick="stepNumber(this,-1)">−</button><input id="expand" type="number" min="0" max="36" placeholder="0" aria-describedby="expandNote"><button type="button" aria-label="增加可解锁格数" onclick="stepNumber(this,1)">+</button></span></div></div>
 <div class="solveTools"><select id="objective" aria-label="自动排布目标"><option value="fit">角色收益优先</option><option value="stars">总星数优先</option></select><div class="searchField" title="建议先用 3 秒快排，可重置后多试几次，或选 60 秒深入搜索。15 秒提升可能有限，强制穷举可能耗时很久。"><label for="deep">搜索方式</label><select id="deep"><option value="3">快速 · 3 秒</option><option value="15">深入 · 15 秒</option><option value="60">深入 · 60 秒</option><option value="all">强制穷举</option></select></div><button class="primary" id="go" onclick="run()">自动排布</button></div>
 <div id="progress" role="status"></div>
 </div>
@@ -61,7 +60,7 @@
 <div class="filters">
 <div class="stockActions">
 <button class="primary" onclick="browseCards()"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v16M4 12h16"/></svg><span id="addStockLabel">添加心得卡</span></button>
-<button class="scanAction" onclick="openScan()"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9V5a2 2 0 0 1 2-2h4m6 0h4a2 2 0 0 1 2 2v4M3 15v4a2 2 0 0 0 2 2h4m6 0h4a2 2 0 0 0 2-2v-4M4 12h16"/></svg>识别截图</button>
+<button class="scanAction" onclick="openScan()"><svg id="scanIcon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9V5a2 2 0 0 1 2-2h4m6 0h4a2 2 0 0 1 2 2v4M3 15v4a2 2 0 0 0 2 2h4m6 0h4a2 2 0 0 0 2-2v-4M4 12h16"/></svg>识别截图</button>
 </div>
 <div class="stockSettings">
 <button id="mustChoose" onclick="chooseTraits()">必激活特性</button><button class="clearStock" onclick="clearSide(false)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7m4-7v7"/></svg>清空</button>

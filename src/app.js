@@ -70,6 +70,18 @@ function check(x){
  }
  const ids=x.grid.filter(Boolean);
  if(new Set(ids).size!==ids.length||!x.grid.every((v,i)=>v===0||Number.isInteger(v)&&x.pick[v]&&x.open[i]&&!x.pos.flatMap(sq).includes(i)))throw Error();
+ x.relay??={};
+ x.relayEnabled??=true;
+ if(typeof x.relayEnabled!=='boolean')throw Error();
+ delete x.encountered;
+ x.relayExcluded??=[];
+ if(!Array.isArray(x.relayExcluded)||!x.relayExcluded.every(id=>Number.isInteger(id)&&Object.hasOwn(x.relay,id)))throw Error();
+ x.relayExcluded=[...new Set(x.relayExcluded)];
+ x.relayOpening??=x.relayPending||[];
+ delete x.relayPending;
+ if(!Array.isArray(x.relayOpening)||!x.relayOpening.every(id=>Number.isInteger(id)&&Object.hasOwn(cards,id)))throw Error();
+ if(typeof x.relay!=='object'||Array.isArray(x.relay)||!Object.entries(x.relay).every(([id,level])=>Object.hasOwn(cards,id)&&num(level,9)&&level>0))throw Error();
+ x.relayOpening=[...new Set(x.relayOpening)].filter(id=>x.pick[id]&&!x.shop?.offers[id]);
  return x
 }
 try{let saved=JSON.parse(localStorage.getItem(key));if(saved){
@@ -273,7 +285,7 @@ function drawTeam(){
   `<label><input type="checkbox" ${bench.includes(name)?'':'checked'} onchange="setStarter(${k},this)">${esc(name)}</label>`).join('');
  $('players').innerHTML=names.map((name,k)=>{
   const m=s.members[name];
-  return `<section class="member"><div class="line"><b>${name}</b><button class="scanRole" onclick="openScan(${k})">识别<span>属性</span></button><button title="填写未加成的战斗面板" onclick="editBase(${k})"><span>战斗</span>属性 ✎</button></div>
+  return `<section class="member"><div class="line"><b>${name}</b><button class="scanRole" onclick="openScan(${k})">截图识别属性</button><button title="填写未加成的战斗面板" onclick="editBase(${k})"><span>战斗</span>属性 ✎</button></div>
    ${stylePicker(name,k,m)}
    <div class="training">${[3,1,2].map((j,i)=>{const a=['意志','逻辑','感知'][i];return `<label>${a}<input aria-label="${name}${a}" type="number" min="0" max="9999" placeholder="未填" value="${m.actual?.[j-1]??''}" onchange="editRole(${k},${j},this)"></label>`}).join('')}</div>
 </section>`
@@ -314,30 +326,94 @@ $('deep').onchange=e=>{
  if(s.deep==='15')toast('15 秒的提升可能有限，可多试几次快排，或选 60 秒深入搜索。');
  if(s.deep==='all')toast('强制穷举适合小规模验证。组合多时建议选 3 秒或 60 秒，可随时停止。')
 }
-const resetFirst=()=>resetPrefs.manual||resetPrefs.pins?'请先在高级选项中关闭「保留手动开格」和「保留固定位置」，再重置棋盘修改格数':'本局已开格，请先点击「重置」再修改可解锁格数';
 function expansionHint(){
  const opened=s.open.filter(Boolean).length,spent=spentCells();
  const input=$('expand');
- input.max=36-opened;input.readOnly=spent>0;
- $('unlockSetup').title=$('expandNote').textContent=spent?'已用 '+spent+' / '+(spent+s.expand)+' 格 · 修改格数请先重置':
-  s.expand?'已开 '+opened+' 格，规划后共 '+(opened+s.expand)+' 格，最多放 '+Math.max(0,opened+s.expand-4*s.n)+' 张卡':'开格前一次填入总格数，初始格不计入';
+ input.max=36-opened;
+ const total=spent+s.expand;
+ $('unlockSetup').title=$('expandNote').textContent=
+  '填写游戏里当前剩余的可解锁格数。已额外开 '+spent+' 格，剩余 '+s.expand+' 格，累计 '+total+' 格。'+
+  '规划后共 '+(opened+s.expand)+' 格，最多放 '+Math.max(0,opened+s.expand-4*s.n)+' 张卡。';
 }
-$('expand').onclick=()=>{if(spentCells())toast(resetFirst())};
 $('expand').oninput=e=>{
- if(spentCells()){e.target.value=s.expand;toast(resetFirst());return}
  stop();
- const had=s.expand>0;
+ const previous=s.expand;
  s.expand=clamp(e.target.value,36-s.open.filter(Boolean).length);
- if(had!==(s.expand>0))draw(true);
- else{expansionHint();persist()}
+ if((previous>0)!==(s.expand>0))draw(true);
+ else{expansionHint();historyButton();persist()}
 };
 $('expand').onchange=e=>{e.target.value=spentCells()?s.expand:s.expand||''};
 const dragUnlockKey='virtualring.dragUnlock';
 let dragUnlock=false;
 try{dragUnlock=localStorage.getItem(dragUnlockKey)==='1'}catch{}
+function setRelayEnabled(enabled){
+ before();
+ s.relayEnabled=enabled;
+ persist();
+}
+function selectedRelayCards(){
+ if(s.relayEnabled===false)return {};
+ return Object.fromEntries(Object.entries(s.relay||{}).filter(([id])=>!s.relayExcluded?.includes(+id)))
+}
+function toggleRelayCard(id,checked){
+ if(!s.relay?.[id])return;
+ before();
+ const excluded=new Set(s.relayExcluded||[]);
+ if(checked)excluded.delete(id);else excluded.add(id);
+ s.relayExcluded=[...excluded];
+ persist();updateRelayCount()
+}
+function updateRelayCount(){
+ $('relayCount').textContent='下一局带入 '+Object.keys(selectedRelayCards()).length+' 张'
+}
+const relayWarning='<strong>中继空间测试中</strong>　开启后对所有芯盒和对局生效，请根据玩法自行开关。牌库截图识别可能出现意外错误，例如同名卡重复入库或漏算。请在确认导入前核对卡名、等级和张数。';
+function openRelay(){
+ modal(`<section class="relayEditor">
+  <h3>中继空间</h3>
+  <p class="advancedWarning">${relayWarning}</p>
+  <p>${s.relayEnabled===false?'当前已关闭，仍可编辑预设。':'当前已开启。'}</p>
+  <p>勾选下一局要带入的卡，每种按预设等级加入库存一张。取消勾选会保留预设。之后获得的同名卡默认 1 级，商店和待购买的卡也一样。修改预设从下一局生效。</p>
+  <input type="search" id="relaySearch" placeholder="搜索卡名" aria-label="搜索中继心得卡" oninput="relayChoices()">
+  <div class="relayAdd"><select id="relayChoice" aria-label="选择心得卡"></select><button onclick="addRelay()">加入中继</button></div>
+  <div id="relayCount" role="status"></div>
+  <div id="relayList"></div>
+  <button onclick="advancedOptions()">返回高级选项</button>
+ </section>`);
+ drawRelay()
+}
+function relayChoices(){
+ const query=$('relaySearch').value.trim();
+ const ids=Object.keys(cards).filter(id=>!s.relay?.[id]&&cards[id].name.includes(query));
+ $('relayChoice').innerHTML=ids.map(id=>'<option value="'+id+'">'+esc(cards[id].name)+'</option>').join('')||'<option value="">没有可加入的卡</option>';
+ $('relayChoice').disabled=!ids.length
+}
+function drawRelay(){
+ relayChoices();updateRelayCount();
+ $('relayList').innerHTML=Object.keys(s.relay||{}).map(id=>`
+  <div class="relayRow">
+   <label><input type="checkbox" ${s.relayExcluded?.includes(+id)?'':'checked'} onchange="toggleRelayCard(${id},this.checked)">${esc(cards[id].name)}</label>
+   ${levelSelect(0,+id,false,true)}
+   <button onclick="removeRelay(${id})" aria-label="移除${esc(cards[id].name)}">移除</button>
+  </div>`).join('')||'<p>还没有预设。先选择一张心得卡加入中继空间。</p>'
+}
+function addRelay(){
+ const id=+$('relayChoice').value;
+ if(!cards[id]||s.relay?.[id])return;
+ before();s.relay={...s.relay,[id]:1};persist();
+ $('relaySearch').value='';drawRelay()
+}
+function removeRelay(id){
+ if(!s.relay?.[id])return;
+ before();delete s.relay[id];s.relayExcluded=s.relayExcluded?.filter(v=>v!==id);persist();drawRelay()
+}
 function advancedOptions(){
  modal(`<h3>高级选项</h3>
   <p class="advancedWarning"><strong>⚠ 使用提醒</strong>　同时开启多个高级选项时，某些组合可能出现意外问题。若遇到异常，请尝试逐项关闭后重试。</p>
+  <h4>中继空间</h4>
+  <label class="budgetSwitch"><input type="checkbox" ${s.relayEnabled===false?'':'checked'} onchange="setRelayEnabled(this.checked)">启用中继空间</label>
+  <p class="advancedWarning">${relayWarning}</p>
+  <button onclick="openRelay()">管理中继牌库 · ${Object.keys(s.relay||{}).length} 种</button>
+  <p>开启后，点击「新一局」会将勾选的卡按设定等级加入库存。关闭后保留中继牌库和等级。</p>
   <h4>重置时保留</h4>
   <label class="budgetSwitch"><input type="checkbox" ${resetPrefs.manual?'checked':''} onchange="setResetPref('manual',this.checked)">保留手动开格</label>
   <p>保留自己点开或拖卡打开的格子，退回其余可回收的开格额度。</p>
@@ -425,8 +501,8 @@ function draw(keepInput=false){
   }else if(c){
    const badge=sp?boardBadge(id):'';
    style+=color(c);title+=copyLabel(id)+' · 等级 '+s.pick[id]+' · '+c.desc;
-   const family=copies(baseId(id));
-   inner=(s.shop?.budgeted&&s.shop.offers[id]?'<span class="buyMark">'+(cardCost(s,id)?'购':'免')+'</span>':'')+badge+(family.length>1?'<small class="copybadge">#'+(family.indexOf(id)+1)+'</small>':'')+cardIcon(id)+'<span class="title">'+c.name+'</span><div class="score">'+stats.rows.find(t=>t.i===i).score+'</div>'+(sp?flag:'')
+   const levelBadge=s.pick[id]>1?'<small class="boardLevel">Lv.'+s.pick[id]+'</small>':'';
+   inner=levelBadge+(s.shop?.budgeted&&s.shop.offers[id]?'<span class="buyMark">'+(cardCost(s,id)?'购':'免')+'</span>':'')+badge+cardIcon(id)+'<span class="title">'+c.name+'</span><div class="score">'+stats.rows.find(t=>t.i===i).score+'</div>'+(sp?flag:'')
   }else title+=shut?'未解锁':'空格';
   let reach='';
   if(shut&&s.expand>0&&canUnlock(s.open,i)){
@@ -442,7 +518,7 @@ function draw(keepInput=false){
  if(!keepInput)$('expand').value=spentCells()?s.expand:s.expand||'';
  expansionHint();
  $('nextLegend').hidden=!(s.expand>0);
- const unlockHint=s.expand>0?(dragUnlock?'点击粉框或拖卡开格':'点击粉框开格'):!spentCells()?'填写可解锁格数后可开格':dragUnlock?'只可等量换格，不能新增':'格数已用完，修改请先重置';
+ const unlockHint=s.expand>0?(dragUnlock?'点击粉框或拖卡开格':'点击粉框开格'):!spentCells()?'填写可解锁格数后可开格':dragUnlock?'剩余 0 格，可等量换格或填写新增格数':'格数已用完，可填写新增格数';
  $('hint').textContent=action==='pin'?'点击角色或心得卡固定位置，再点一次解除':!valid(s)?'角色需要 2×2 空间 · '+unlockHint:pending?'待上阵：'+copyLabel(pending)+'，点击空格或替换在场卡片。':selected>=0?'点击目标格移动或交换，再点原格取消。也可按住直接拖动。':(open<36?unlockHint+' · ':'')+'拖动角色或心得卡换位 · 点错可撤销';
  $('summary').innerHTML=Object.entries({'基础星':stats.base,'卡片联动':stats.cardSum,'芯盒与人数':stats.extra+3*s.pos.length,'封顶扣除':stats.overflow,'特性种类':stats.traits,'同接加成':stats.audience}).map(([k,v])=>'<div>'+k+'<b>'+v+'</b></div>').join('');
  $('fitInfo').innerHTML=valid(s)&&stats.fit.length?fitSummary(stats.fit):'';
@@ -521,7 +597,7 @@ function proposeUnlock(to,from=-1){
  const open=s.open.slice(),spend=s.expand>0;
  if(open[to])return {error:'该格已解锁'};
  if(!spend){
-  if(from<0||!s.grid[from])return {error:spentCells()?resetFirst():'可解锁格数为 0，请先填写格数'};
+  if(from<0||!s.grid[from])return {error:'可解锁格数为 0，请先填写格数'};
   if(boards[s.board].open[from])return {error:'初始格不能收回'};
   if(s.requiredCells.includes(from))return {error:'必开格不能收回，请先在「必开格子」中取消选择'};
   if(s.pins.includes(from))return {error:'固定格不能收回'};
@@ -679,7 +755,7 @@ function dragMove(e){
   if(d.from>=0&&!d.unit)rightView(d.role);
   if(d.from>=0&&!d.uid&&sideOffers(s.grid[d.from])&&!marketOpen)leftView(true);
   if(d.atlas)rightView(false);
-  if(d.atlas)d.added={pick:{...s.pick,[d.uid]:atlasLevels[d.atlas]||1}};
+  if(d.atlas)d.added={pick:{...s.pick,[d.uid]:atlasLevels[d.atlas]??1}};
   d.scorer=makeScorer(d.added?{...s,...d.added}:s);
   d.totalDelta=document.createElement('b');
   d.delta=document.createElement('b');
@@ -838,8 +914,7 @@ document.addEventListener('click',e=>{
 },true);
 function copies(id){return Object.keys(s.pick).map(Number).filter(uid=>baseId(uid)===id)}
 function copyLabel(uid){
- const id=baseId(uid),items=copies(id);
- return cards[id].name+(items.length>1?' #'+(items.indexOf(uid)+1):'')
+ return cards[baseId(uid)].name
 }
 $('types').addEventListener('click',event=>{
  const button=event.target.closest('button[data-tag]');
@@ -867,11 +942,40 @@ function markTrait(id){
 function boardBadge(uid){
  return s.must?.includes(baseId(uid))?'<span class="boardMust" aria-label="必激活">必</span>':''
 }
-function levelSelect(uid,id=baseId(uid),atlas=false){
+function stepNumber(button,delta){
+ const input=button.parentElement.querySelector('input');
+ const value=Number(input.value||input.min);
+ input.value=Math.max(+input.min,Math.min(+input.max,value+delta));
+ if(input.id==='expand'){
+  input.oninput({target:input});
+  input.onchange({target:input})
+ }else changeLevel(input)
+}
+function changeLevel(input){
+ const {uid,levelId,source}=input.dataset;
+ const value=Math.max(1,clamp(input.value,9));
+ input.value=value;
+ if(source==='relay'){
+  if(!s.relay?.[levelId])return;
+  if(s.relay[levelId]!==value){
+   before();s.relay[levelId]=value;persist()
+  }
+  input.closest?.('.stepper')?.setAttribute('title','等级 '+value);
+ }else if(uid){
+  if(s.pick[uid]!==value)setStars(+uid,value);
+ }else{
+  const levels=source==='atlas'?atlasLevels:pickerLevels;
+  levels[levelId]=value
+ }
+}
+function levelSelect(uid,id=baseId(uid),atlas=false,relay=false){
  const label=esc(uid?copyLabel(uid):cards[id].name);
- const lv=uid?s.pick[uid]||1:(atlas?atlasLevels:pickerLevels)[id]||1;
- const change=uid?'setStars('+uid+',this.value)':(atlas?'atlasLevels':'pickerLevels')+'['+id+']=+this.value';
- return `<select title="心得卡等级" aria-label="${label}等级" onchange="${change}">${Array.from({length:9},(_,i)=>'<option value="'+(i+1)+'" '+(lv===i+1?'selected':'')+'>等级 '+(i+1)+'</option>').join('')}</select>`
+ const lv=relay?s.relay[id]:uid?s.pick[uid]||1:((atlas?atlasLevels:pickerLevels)[id]??1);
+ return `<span class="stepper" title="等级 ${lv}">
+  <button type="button" aria-label="降低${label}等级" onclick="stepNumber(this,-1)">−</button>
+  <label class="levelInput">等级<input type="number" min="1" max="9" step="1" inputmode="numeric" value="${lv}" aria-label="${label}等级" data-uid="${uid||''}" data-level-id="${id}" data-source="${relay?'relay':atlas?'atlas':'picker'}" onchange="changeLevel(this)" onkeydown="if(event.key==='Enter')this.blur()"></label>
+  <button type="button" aria-label="提高${label}等级" onclick="stepNumber(this,1)">+</button>
+ </span>`
 }
 function cardSquare(id,uid,inPicker=false,atlas=false){
  const c=cards[id],at=uid?s.grid.indexOf(uid):-1,marked=!inPicker&&s.must?.includes(id);
@@ -944,6 +1048,7 @@ function clearSide(paid){
  if(s.pins.some(i=>ids.includes(s.grid[i])))return pinWarning();
  before();
  s.grid=s.grid.map(uid=>ids.includes(uid)?0:uid);
+ s.relayOpening=s.relayOpening?.filter(id=>!ids.includes(id));
  for(const uid of ids){delete s.pick[uid];delete s.shop.offers[uid]}
  s.must=(s.must||[]).filter(id=>copies(id).length);
  marking=false;library();draw()
@@ -951,9 +1056,9 @@ function clearSide(paid){
 function drawMarket(){
  const paid=!!s.shop?.budgeted;
  $('marketTab').textContent=paid?'心得商店':'心得图鉴';
- $('marketActions').hidden=!paid;$('atlasFilters').hidden=paid;
+ $('marketActions').hidden=!paid;$('atlasFilters').hidden=paid;$('atlasHint').hidden=paid;
  $('marketName').textContent=paid?'商品卡':'心得卡图鉴';
- $('marketHint').textContent=paid?'拖入棋盘试购 · 拖回商店取消购买':'点击加入库存 · 可拖入棋盘或库存指定位置';
+ $('marketHint').hidden=!paid;
  if(!paid){if(marketOpen)drawAtlas();else $('goods').innerHTML='';return}
  const ids=stockOrder().filter(sideOffers);
  $('marketCount').textContent=ids.length+' 张 · 已选购 '+ids.filter(uid=>s.grid.includes(uid)).length;
@@ -978,7 +1083,7 @@ function drawAtlas(){
 }
 function takeAtlas(id,index=null){
  if(s.shop?.budgeted||marking)return toast('请先退出商店规划或必激活选择');
- rightView(false);pick(id,atlasLevels[id]||1,false,index)
+ rightView(false);pick(id,atlasLevels[id],false,index)
 }
 // Build a candidate without changing team order, members or the live board.
 function unitPlan(name,to,retire=false){
@@ -1089,7 +1194,7 @@ function drawStock(added=0,append=true){
 }
 function addToStock(id,index=null){
  if(!cards[id])return;
- const level=pickerLevels[id]||1;
+ const level=pickerLevels[id];
  const target=index==null?null:pickerCopies()[index];
  const uid=pick(id,level,charge,target==null?null:stockOrder().indexOf(target));
  drawStock(uid,index===null)
@@ -1146,17 +1251,18 @@ stockZone.ondrop=e=>{
 };
 $('picker').onclose=endStockDrag;
 function setStars(uid,v){
+ v=Math.max(1,clamp(v,9));
+ if(!s.pick[uid]||s.pick[uid]===v)return;
  before();
- if(s.pick[uid])s.pick[uid]=Number(v);
-
- library();draw()
+ s.pick[uid]=v;
+ library();draw();if($('picker').open)drawStock()
 }
 function discard(uid){
  if(s.pins.includes(s.grid.indexOf(uid)))return pinWarning();
- before();s.stockOrder=stockOrder().filter(id=>id!==uid);delete s.pick[uid];if(s.shop){delete s.shop.offers[uid];}if(!copies(baseId(uid)).length)s.must=s.must?.filter(id=>id!==baseId(uid));s.grid=s.grid.map(x=>x===uid?0:x);
+ before();s.relayOpening=s.relayOpening?.filter(id=>id!==uid);s.stockOrder=stockOrder().filter(id=>id!==uid);delete s.pick[uid];if(s.shop){delete s.shop.offers[uid];}if(!copies(baseId(uid)).length)s.must=s.must?.filter(id=>id!==baseId(uid));s.grid=s.grid.map(x=>x===uid?0:x);
  draw();library();if($('picker').open)drawStock()
 }
-function pick(id,level=1,paid=false,index=null){
+function pick(id,level,paid=false,index=null){
  before();let uid=id;
  while(s.pick[uid]||s.shop?.offers[uid])uid+=100000;
  s.stockOrder=stockOrder();
@@ -1165,10 +1271,10 @@ function pick(id,level=1,paid=false,index=null){
   s.shop??={budgeted:false,pt:null,offers:{}};
   s.shop.offers[uid]=true
  }
- s.pick[uid]=level;
+ s.pick[uid]=level??1;
  draw();library();return uid
 }
-function clearPool(){if(s.pins.length)return toast('请先在「固定位置」中全部解除，再清空卡库');before();s.pick={};s.stockOrder=[];if(s.shop){s.shop.offers={};s.shop.levels={}}s.must=[];s.grid.fill(0);marking=false;library();draw()}
+function clearPool(){if(s.pins.length)return toast('请先在「固定位置」中全部解除，再清空卡库');before();s.pick={};s.relayOpening=[];s.stockOrder=[];if(s.shop){s.shop.offers={};s.shop.levels={}}s.must=[];s.grid.fill(0);marking=false;library();draw()}
 function modal(html){$('content').innerHTML=html;$('dialog').showModal()}
 function statValue(name,scales,v){
  if(scales)return valid(s)?'+'+stats.total:'总星数';
@@ -1314,6 +1420,7 @@ function applyLayout(entry){
  before();s=next;action='move';render();$('progress').textContent='已应用历史方案 · 可撤销'
 }
 const appVersion='/*VERSION*/';
+$('buildInfo').textContent=appVersion+' · /*BUILD_DATE*/';
 const feedbackLinks='<a href="https://space.bilibili.com/110928358" target="_blank" rel="noopener noreferrer">B 站主页</a><a href="https://github.com/zhangchole/virtualCircle-Helper" target="_blank" rel="noopener noreferrer">GitHub 仓库</a><a href="https://github.com/zhangchole/virtualCircle-Helper/issues" target="_blank" rel="noopener noreferrer">提交 Issue</a>';
 const feedbackNote='<p class="feedbackNote">如果你的手动排布效果更好，欢迎从顶部「导入 / 导出」导出配置，连同手动排布截图通过 B 站私信或 GitHub Issue 发给我。每一次反馈都能帮助改进算法。</p><div class="contactLinks">'+feedbackLinks+'</div>';
 function planCards(){
@@ -1373,34 +1480,64 @@ async function checkUpdates(manual=false){
   const newer=versionNumber(data.version)>versionNumber(appVersion);
   if(!Array.isArray(data.notes)||!data.notes.every(n=>typeof n==='string'))throw Error();
   try{if(!manual&&localStorage.getItem('virtualring.skipped')===data.version)return}catch{}
-  latestRelease=newer?{version:data.version,notes:data.notes.slice(0,5).map(n=>n.slice(0,150))}:null;
+  latestRelease=newer?{version:data.version,notes:data.notes.slice(0,10).map(n=>n.slice(0,150))}:null;
   displayRelease();
   if(status)status.textContent=newer?'':'当前已是最新版本。'
  }catch{
   if(status&&updateRequest===ctl)status.textContent='暂时无法检查更新，请稍后重试。离线排布不受影响。'
  }finally{clearTimeout(timeout);if(updateRequest===ctl)updateRequest=null}
 }
+const releaseHistory=/*CHANGELOG*/;
+function switchGuide(announcements){
+ $('guideUsage').hidden=announcements;
+ $('guideNews').hidden=!announcements;
+ $('usageTab').setAttribute('aria-pressed',String(!announcements));
+ $('newsTab').setAttribute('aria-pressed',String(announcements));
+ $('dialog').scrollTop=0
+}
 function showGuide(){
- modal(`<section class="usageGuide"><div class="guideHeading"><h3>公告与使用指南 <small class="appVersion">${appVersion}</small></h3><button onclick="showStart()">重新查看开局提示</button></div>
+ const history=releaseHistory.map(({version,date,notes},index)=>`
+  <article class="releaseEntry">
+   <h4>${esc(version)}${index===0?' · 当前版本':''}<time datetime="${esc(date)}">${esc(date)}</time></h4>
+   <ul>${notes.map(note=>'<li>'+esc(note)+'</li>').join('')}</ul>
+  </article>`).join('');
+ modal(`<section class="usageGuide">
+ <div class="guideHeading"><h3>公告与指南</h3><button onclick="showStart()">重新查看开局提示</button></div>
+ <div class="seg guideTabs" role="group" aria-label="公告与指南">
+  <button id="usageTab" aria-pressed="true" onclick="switchGuide(false)">使用指南</button>
+  <button id="newsTab" aria-pressed="false" onclick="switchGuide(true)">更新公告</button>
+ </div>
+ <section id="guideNews" hidden>
+ <div class="versionLine"><strong>当前版本 <span class="appVersion">${appVersion}</span></strong><span>构建日期 ${esc('/*BUILD_DATE*/')}</span></div>
  <div class="updateTools"><button onclick="checkUpdates(true)">检查更新</button><label><input type="checkbox" ${autoUpdate?'checked':''} onchange="preferUpdates(this.checked)">离线版启动时自动检查更新</label></div>
  <p>仅向 GitHub Pages 请求版本清单，不上传配置或截图。<span id="updateStatus" role="status"></span></p>
  <div class="releaseBox" id="guideRelease" ${latestRelease?'':'hidden'}>${releaseBox()}</div>
- ${feedbackNote}<h4>搜索建议 · 先试 3 秒，想深入再选 60 秒</h4>
+ ${history}
+ </section>
+ <section id="guideUsage">
+ <h4>搜索建议 · 先试 3 秒，想深入再选 60 秒</h4>
  <p>建议先用「快速 · 3 秒」。想多试几种摆法，可以保存满意的方案，再重置并多跑几次。也可以直接选「深入 · 60 秒」，尝试更大范围的局部重排。多次搜索可能得到相同结果。</p>
  <p>目前不优先推荐 15 秒和强制穷举。15 秒有时比快排多等一会儿，星数却没变。强制穷举适合验证小规模排布，组合多时可能耗时很久。想提前结束可点「停止搜索」，保留已找到的最佳方案。</p>
  <p>重置默认清除手动开格、固定位置和必开格子，可在「高级选项」中分别选择保留。遇到满意的排布，记得先在「历史方案」里保存。</p>
+ <h4>心得卡等级</h4><p>点击卡片下方的 − / + 或直接输入 1–9。添加卡片前可以先选等级，同名卡可以分别调整。</p>
  <h4>两侧栏可以独立切换</h4><p>左侧「心得图鉴」点卡入库，也能直接拖入棋盘或库存。顶部可选「仅库存卡」「全部免费」或「商店规划」。高级选项可允许每张未上场库存卡换取 30 PT，清单仅供参考。选择「商店规划」后，商品卡集中在左侧「心得商店」，只有上场商品卡计费。把商品拖回商店可取消选购。</p>
  <p>右侧「更换机体」显示已选队员。将替补拖到已解锁的 2×2 空位上场，或拖到角色上换人。棋盘上的角色可拖回机体栏下场。</p>
+ <h4>中继空间 · 测试中</h4><p>在「高级选项」勾选下一局要带入的卡。开启后对所有芯盒生效，关闭时保留预设。追加截图时，如果画面里包含开局中继卡，保留对应勾选。只截到新增同名卡时，取消勾选。重扫整份库存时选「补齐库存」。识别可能出现重复或漏算，请核对张数和等级。</p>
  <h4>截图导入 · 默认追加</h4><p>分批截图时选「追加库存」，每张都会加入。截图有重叠时可删除重复行，或选「补齐库存」。例如已有 2 张，截图有 3 张，追加后共 5 张，补齐后共 3 张。库存卡和商品卡分开计数。</p>
  <h4>队伍与上场人员</h4><p>队伍最多 4 人（含替补）。点角色加入队伍，再点移除。上场名额满后，新队员自动成为替补。换人时先取消原队员的勾选，再勾选替补。</p>
+ <h4>多轮开格</h4><p>下一轮直接填游戏显示的剩余可解锁格数，原棋盘和库存会保留。比如上轮已开 6 格，这轮还可开 4 格，就填 4。自动排布共可用 10 个额外格，手动开格保留，自动开格可重选。重置会返还收回的格数。</p>
  <h4>队伍感知</h4><p>PVE 和 PVP 都会合计上场与替补的感知。手填总和会覆盖自动值，清空即可恢复。芯盒逻辑只计算上场角色。</p>
- <h4>如何锁定角色或心得卡</h4><p>先选「固定位置」，再点棋盘上的角色或卡，看到锁定标记才生效。再次点击可解锁。「必开格子」只保证格子打开，不固定格子上的内容。</p></section>`)
+ <h4>如何锁定角色或心得卡</h4><p>先选「固定位置」，再点棋盘上的角色或卡，看到锁定标记才生效。再次点击可解锁。「必开格子」只保证格子打开，不固定格子上的内容。</p>
+ ${feedbackNote}
+ </section></section>`)
 }
 function confirmNewRound(){
+ const count=Object.keys(selectedRelayCards()).length;
  modal(`<h3>开始新一局？</h3>
  <p>将清空上阵角色和手填属性、队伍感知、已选心得卡、开格记录、固定位置和撤销记录。</p>
  <p><strong>所有阵容的历史方案（含已保留方案）也会删除，无法撤销。</strong></p>
- <p>保留当前芯盒、排布目标和搜索方式。</p>
+ <p>保留当前芯盒、排布目标、搜索方式，以及中继空间的开关、卡片和等级。</p>
+ ${count?'<p>本局开场会按预设等级加入 '+count+' 张中继卡。</p>':''}
  <div class="snapActions"><button autofocus onclick="$('dialog').close()">取消</button><button id="startRound" onclick="startNewRound()">确认开始新一局</button></div>`)
 }
 function startNewRound(){
@@ -1408,9 +1545,11 @@ function startNewRound(){
  senseConfirmed=false;
  stop();cancelGesture();hideTip();
  historyStack=[];selected=-1;pending=0;action='move';cardFilter=0;
- s=startBoard({shop:{unset:true,only:true,budgeted:false,offers:{},pt:null},grid:cells.map(()=>0),deep:s.deep,objective:s.objective,pick:{},roles:[],members:{},n:0},s.board);
+ const openingCards=selectedRelayCards();
+ s=startBoard({relay:s.relay,relayEnabled:s.relayEnabled,relayExcluded:s.relayExcluded,relayOpening:Object.keys(openingCards).map(Number),shop:{unset:true,only:true,budgeted:false,offers:{},pt:null},grid:cells.map(()=>0),deep:s.deep,objective:s.objective,pick:openingCards,roles:[],members:{},n:0},s.board);
  archive=[];volatileArchive=false;
  try{localStorage.removeItem(archiveKey);localStorage.removeItem(key)}catch{volatileArchive=true}
+ for(const id of Object.keys(atlasLevels))delete atlasLevels[id];
  marking=false;qualityFilter=0;$('search').value='';$('progress').textContent='';
  $('dialog').close();render();$('catalog').scrollTop=0;
  toast(volatileArchive?'新一局已开始，浏览器存储清理失败':'新一局已开始')
@@ -1525,7 +1664,7 @@ function run(){
  if(!Object.keys(s.pick).length&&!extra)return toast('请先在心得卡库里选择卡片');
  const need=4*s.n+Math.max(s.pins.length,!extra&&Object.keys(s.pick).length?1:0);
  if(opened+extra<need)return toast('至少需要 '+need+' 格，请再增加 '+(need-opened-extra)+' 个可解锁格');
- if(!extra&&!valid(s))return toast(spentCells()?resetFirst():'没有足够的 2×2 区域，请填写可解锁格数');
+ if(!extra&&!valid(s))return toast('没有足够的 2×2 区域，请填写可解锁格数');
 
  if(!senseConfirmed&&!skipSense)return confirmTeamSense();
  marking=false;pending=0;showPicks();

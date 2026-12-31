@@ -110,14 +110,50 @@ function panelHTML(k,d){
  strategyNote(k,d)+'<div class="power">综合战力 <b>'+(power??'—')+'</b></div><div class="pnote">'+
  (base?'相邻心得卡 '+links.length+' 张 · 绿色为相对基础值的增量':'请点击「战斗属性」填写面板数值')+'</div>'
 }
-function editBase(k){
- const v=s.members[teamNames()[k]].base;
- modal('<h3>'+esc(teamNames()[k])+' · 基础属性</h3><p>请填写角色当前未加成的面板数值。</p><div class="basegrid">'+fields.map((n,i)=>'<label>'+n+'<input type="number" id="base'+i+'" min="0" max="999999" value="'+(v?.[i]??'')+'"></label>').join('')+'</div><p class="attrnote" id="baseError">排布后只叠加芯盒与心得卡效果。</p><button onclick="saveBase('+k+',true)">清空数值</button><button class="primary" onclick="saveBase('+k+',false)">应用基础属性</button>')
+const trainingFields=['意志','逻辑','感知'];
+function editBase(k,draft){
+ const name=teamNames()[k],member=s.members[name];
+ const training=draft?.training??[2,0,1].map(i=>member.actual?.[i]??'');
+ const base=draft?.base??member.base;
+ const inputs=(labels,values,prefix,max)=>labels.map((label,i)=>
+  `<label>${label}<input type="number" id="${prefix}${i}" min="0" max="${max}" value="${esc(values?.[i]??'')}"></label>`
+ ).join('');
+ const icon=$('scanIcon').outerHTML?.replace('id="scanIcon"','')||'';
+ modal(`<section class="baseEditor">
+  <div class="baseHeading"><h3>${esc(name)} · 基础属性</h3>
+   <button class="scanAction" onclick="scanBase(${k})">${icon}识别截图</button>
+  </div>
+  <p>请填写角色当前未加成的面板数值。</p>
+  <div class="basegrid trainingGrid">${inputs(trainingFields,training,'training',9999)}</div>
+  <div class="basegrid">${inputs(fields,base,'base',999999)}</div>
+  <p class="attrnote" id="baseError">排布后只叠加芯盒与心得卡效果。</p>
+  <button onclick="saveBase(${k},true)">清空战斗属性</button>
+  <button class="primary" onclick="saveBase(${k},false)">应用基础属性</button>
+ </section>`)
+}
+function scanBase(k){
+ const draft={training:trainingFields.map((_,i)=>$('training'+i).value),base:fields.map((_,i)=>$('base'+i).value)};
+ openScan(k,draft)
 }
 function saveBase(k,reset){
- const v=fields.map((_,i)=>$('base'+i).valueAsNumber);
- if(!reset&&!v.every(x=>Number.isInteger(x)&&x>=0&&x<=999999)){$('baseError').textContent='请填写全部 8 个基础值，使用 0 至 999999 的整数。';return}
- before();s.members[teamNames()[k]].base=reset?null:v;
+ const training=trainingFields.map((_,i)=>$('training'+i).value);
+ const values=fields.map((_,i)=>$('base'+i).valueAsNumber);
+ const emptyBase=fields.every((_,i)=>$('base'+i).value==='');
+ if(!reset){
+  if(!training.every(v=>v===''||Number.isInteger(+v)&&+v>=0&&+v<=9999)){
+   $('baseError').textContent='意志、逻辑和感知请填写 0 至 9999 的整数。';return
+  }
+  if(!emptyBase&&!values.every(v=>Number.isInteger(v)&&v>=0&&v<=999999)){
+   $('baseError').textContent='请填写全部 8 个基础值，使用 0 至 999999 的整数。';return
+  }
+ }
+ before();
+ const member=s.members[teamNames()[k]];
+ if(!reset){
+  member.actual=[training[1],training[2],training[0]].map(v=>v===''?null:+v);
+  syncTeam(s,s.roles.map(r=>r[0]))
+ }
+ member.base=reset||emptyBase?null:values;
  $('dialog').close();render()
 }
 function hideTip(){$('roleTip').hidden=true}

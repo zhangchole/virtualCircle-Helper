@@ -97,6 +97,20 @@ try{
    assert.equal(s.n,3);assert.equal(s.bench.length,1);
    assert.equal($('players').innerHTML.match(/class="member"/g).length,4);
    editRole(3,1,{value:'700'});editRole(3,3,{value:'900'});
+   editBase(3);
+   const form=$('content').innerHTML;
+   assert(form.includes('识别截图'));
+   for(const [i,value] of [900,700,400].entries()){
+    assert(form.includes('id="training'+i+'" min="0" max="9999" value="'+value+'"'));
+    $('training'+i).value=String(value)
+   }
+   $('training2').value='480';saveBase(3,false);
+   assert.equal(teamPerception(s),1080);assert.equal(s.members['雪糕'].base,null);
+   undo();assert.equal(teamPerception(s),1000);
+   $('training2').value='400';
+   fields.forEach((_,i)=>{$('base'+i).value=String(i+10);$('base'+i).valueAsNumber=i+10});
+   saveBase(3,false);assert.equal(s.members['雪糕'].base[0],10);
+   saveBase(3,true);assert.equal(s.members['雪糕'].base,null);assert.equal(teamPerception(s),1000);
    const style=battleStyles['雪糕'][0].id;
    changeStyle(3,style);
    setStarter(2,{checked:false});setStarter(3,{checked:true});
@@ -117,6 +131,11 @@ try{
   toggleMember('雪糕');assert.equal(teamPerception(s),600);
   toggleMember('宣小纸');assert.equal(teamNames().length,4);
   showGuide();assert($('content').innerHTML.includes('固定位置'));
+  assert($('content').innerHTML.includes('id="guideNews" hidden'));
+  assert($('content').innerHTML.includes(appVersion+' · 当前版本'));
+  assert($('content').innerHTML.includes('v0.2.1'));
+  switchGuide(true);assert(!$('guideNews').hidden&&$('guideUsage').hidden);
+  switchGuide(false);assert($('guideNews').hidden&&!$('guideUsage').hidden);
   return 'ready'
  `);
  const loadSquad=raw=>squad(document,{addEventListener:noop},{getItem:k=>k==='virtualring.box.v1'?raw:null,setItem:noop},noop,assert);
@@ -172,13 +191,18 @@ try{
    return ok
   }
   assert.equal(count(),10);assert.equal(dragUnlock,false);
+  $('expand').id='expand';$('expand').min='0';
+  const adjust=delta=>stepNumber({parentElement:{querySelector:()=>$('expand')}},delta);
+  set(0);adjust(-1);assert.equal(s.expand,0);
+  adjust(1);assert.equal(s.expand,1);
+  set(99);adjust(1);assert.equal(s.expand,36-s.open.filter(Boolean).length);
   set(2);assert(!move(-1,1,93202));setDragUnlock(true);
   assert(!move(-1,0,93202));assert(!move(-1,1,93202,true));
   s.shop={budgeted:true,offers:{93202:true},pt:0};
   assert(!move(-1,1,93202));s.shop.budgeted=false;
   assert(move(-1,1,93202));assert.equal(s.expand,1);assert.equal(s.grid[1],93202);
-  assert($('expand').readOnly);set(9);assert.equal(s.expand,1);
-  $('expand').onclick();assert.match($('toast').textContent,/重置/);
+  assert(!$('expand').readOnly);adjust(1);assert.equal(s.expand,2);
+  set(9);assert.equal(s.expand,9);set(1);assert.equal(s.grid[1],93202);
   assert(move(1,2));assert(s.open[1]&&s.open[2]&&s.expand===0&&count()===12);
   assert(!move(-1,6,93302));assert(!move(2,3));
   s.planned=[1,2];const prior=JSON.stringify(s);
@@ -186,7 +210,7 @@ try{
   assert(planningBase(s).open[6]);assert(!s.steps.includes(2));
   undo();assert.equal(JSON.stringify(s),prior);
   assert(move(2,1));assert(!move(1,0)); // only neighbor lost
-  undo();s.planned=[];set(1);clickCell(0);assert(!s.open[0]);
+  undo();s.planned=[];set(1);clickCell(0);assert(s.open[0]);assert.equal(s.expand,0);undo();set(0);
   resetBoard();assert.equal(s.expand,2);assert(!$('expand').readOnly);
   set(3);clickCell(1);clickCell(2);clickCell(0);assert(move(-1,2,93202));
   assert(move(2,1));assert(!move(1,12)); // A1 depends on B1
@@ -201,11 +225,18 @@ try{
   assert.equal(s.expand,0);assert.equal(count(),12);
   const replay=readConfig(JSON.stringify(exportData()));assert.equal(replay.search.input.state.expand,2);assert.equal(replay.search.result.state.expand,0);
   assert(!$('board').innerHTML.includes(' unlockable'));clickCell(0);assert(!s.open[0]);
-  set(1);assert(!$('board').innerHTML.includes(' unlockable'));clickCell(0);
-  assert.equal(count(),12);assert.equal(s.expand,0);assert(!$('expand').value);
-  assert.equal(planningBase(s).expand,2);
-  s.resetBudget=9;resetBoard();assert.equal(s.expand,2);assert(!$('expand').readOnly);
-  set(4);clickCell(1);assert($('expand').readOnly);assert.equal(s.expand,3);
+  const oldGrid=s.grid.slice(),oldOpen=s.open.slice();
+  set(3);set(4);assert.equal(s.expand,4);assert.deepEqual(s.grid,oldGrid);assert.deepEqual(s.open,oldOpen);
+  assert.equal(planningBase(s).expand,6);
+  run();assert(worker);
+  const next=oldOpen.slice();for(const i of [0,3,4,6])next[i]=true;
+  worker.onmessage({data:{g:oldGrid,pos:s.pos.slice(),open:next,done:true,n:1,elapsed:.1}});
+  assert.equal(count(),16);assert.equal(s.expand,0);
+  set(0);assert.equal(planningBase(s).expand,6);
+  run();assert(worker);worker.onmessage({data:{g:oldGrid,pos:s.pos.slice(),open:next,done:true,n:1,elapsed:.1}});
+  assert.equal(count(),16);assert.equal(s.expand,0);
+  s.resetBudget=9;resetBoard();assert.equal(s.expand,6);assert(!$('expand').readOnly);
+  set(4);clickCell(1);assert(!$('expand').readOnly);assert.equal(s.expand,3);
   undo();assert(!$('expand').readOnly);assert.equal(s.expand,4);
   clickCell(1);resetBoard();assert.equal(s.expand,4);
   importDraft=replay;restoreConfig('input');assert.equal(s.expand,2);assert.equal(poolMode(),'stock');
@@ -260,6 +291,10 @@ try{
  showPicks();
  const list=()=>$('catalog').innerHTML;
  assert.equal(list().match(/data-grip=/g).length,3);
+ const levelInput={value:'12',min:'1',max:'9',dataset:{uid:'193202'},onchange(){changeLevel(this)}};
+ changeLevel(levelInput);assert.equal(s.pick[193202],9);
+ levelInput.value='-2';changeLevel(levelInput);assert.equal(s.pick[193202],1);
+ stepNumber({parentElement:{querySelector:()=>levelInput}},1);assert.equal(s.pick[193202],2);
  setStars(193202,5);
  chooseTraits();markTrait(93202);
  assert.equal(list().match(/mustBadge/g).length,2);
@@ -280,9 +315,13 @@ try{
  }
  drag(193202,target);
  assert.equal(s.grid[target],193202);
+ assert($('board').innerHTML.includes('class="boardLevel">Lv.5'));
+ assert(!$('board').innerHTML.includes('copybadge'));
+ assert.equal(copyLabel(193202),cards[93202].name);
  assert(!list().includes('data-grip="193202"'));
  drag(93302,target);
  assert.equal(s.grid[target],93302);
+ assert(!$('board').innerHTML.includes('class="boardLevel"'));
  assert(list().includes('data-grip="193202"'));
  assert.equal(s.pick[193202],5);
  chooseTraits();assert(list().includes(xy(target)));
@@ -337,6 +376,9 @@ try{
  assert.equal(s.grid[special],93202);
  drag(193202,target);
  assert.equal(s.grid[target],193202);
+ assert($('board').innerHTML.includes('class="boardLevel">Lv.5'));
+ assert(!$('board').innerHTML.includes('copybadge'));
+ assert.equal(copyLabel(193202),cards[93202].name);
  assert.equal($('board').innerHTML.match(/boardMust/g).length,1);
  clickCell(special);
  assert.equal(s.grid[special],193202);
@@ -486,6 +528,45 @@ try{
  console.log('Inventory, picker, prices, budget and inline requirements passed');
  console.log('Shop settings, duplicate inventory, pins and overspend checks passed');
  console.log('Guard, duplicate coverage, badge placement, undo and warnings passed');
+ startNewRound();openRelay();
+ $('relayChoice').value='93202';addRelay();addRelay();
+ assert.equal(Object.keys(s.relay).length,1);
+ changeLevel({dataset:{source:'relay',levelId:'93202'},value:'6'});
+ assert.equal(s.relay[93202],6);assert.equal(Object.keys(s.pick).length,0);
+ const batch=[{id:93202,paid:true},{id:93202,paid:false},{id:93202,paid:false}];
+ setRelayEnabled(false);assert.equal(s.relay[93202],6);
+ assert.deepEqual(Object.values(planInventory(batch,true,500).pick),[1,1,1]);
+ startNewRound();assert.equal(s.relayEnabled,false);assert.equal(s.relay[93202],6);
+ assert.equal(check(JSON.parse(localStorage.getItem(key))).relayEnabled,false);
+ setRelayEnabled(true);
+ toggleRelayCard(93202,false);startNewRound();
+ assert.equal(s.relay[93202],6);assert.equal(copies(93202).length,0);assert.deepEqual(s.relayExcluded,[93202]);
+ toggleRelayCard(93202,true);
+ assert.equal(s.pick[pick(93202,undefined,true)],1);
+ startNewRound();assert.equal(s.relay[93202],6);
+ assert.equal(s.pick[93202],6);assert.equal(s.shop.offers[93202],undefined);
+ const savedRound=check(JSON.parse(localStorage.getItem(key)));
+ assert.deepEqual(savedRound.relay,{93202:6});assert.deepEqual(savedRound.relayOpening,[93202]);
+ const onlyShop=planInventory([batch[0]],true,500);
+ assert.deepEqual(Object.values(onlyShop.pick),[6,1]);assert.deepEqual(s.relayOpening,[93202]);
+ const preview=planInventory(batch,true,500);
+ assert.deepEqual(Object.values(preview.pick),[6,1,1]);assert.deepEqual(s.relayOpening,[93202]);
+ assert.equal(preview.shop.offers[193202],true);
+ assert.deepEqual(planInventory(batch,true,500,true).pick,preview.pick);
+ Object.assign(s,preview);
+ assert.deepEqual(planInventory(batch,true,500,true).pick,s.pick);
+ assert.deepEqual(Object.values(planInventory(batch,true,500).pick),[6,1,1,1,1]);
+ const one=[{id:93202,paid:false}];
+ assert.deepEqual(planInventory(one,true,500).pick,s.pick);
+ assert.equal(Object.keys(planInventory(one,true,500,false,undefined,[]).pick).length,4);
+ assert.equal(Object.keys(planInventory(one,true,500,true).pick).length,3);
+ clearPool();assert.equal(s.pick[pick(93202)],1);
+ startNewRound();assert.equal(s.pick[93202],6);assert.equal(s.pick[pick(93202)],1);
+ undo();assert.equal(copies(93202).length,1);
+ assert.equal(s.pick[pick(93202,4)],4);
+ removeRelay(93202);assert(!s.relay[93202]);assert.equal(s.pick[93202],6);
+ startNewRound();assert.equal(copies(93202).length,0);
+ console.log('Opening relay cards, shop duplicates, preview, fill, clear and next round passed');
  console.log('Built HTML: reserve copies, levels, trait selection, swap and return passed')
- `)(document,{addEventListener:noop},{getItem:()=>null,setItem:noop},assert,noop)
+ `)(document,{addEventListener:noop},{getItem:k=>nodes['saved:'+k]??null,setItem:(k,v)=>{nodes['saved:'+k]=v},removeItem:k=>{delete nodes['saved:'+k]}},assert,noop)
 }catch(e){console.error(e.stack.slice(0,700));process.exitCode=1}
