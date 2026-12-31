@@ -1,6 +1,6 @@
 # 虚环 · 芯盒排布助手
 
-**v0.2.0** · [下载离线包](https://zhangchole.github.io/virtualCircle-Helper/offline.zip) · [在线试用](https://zhangchole.github.io/virtualCircle-Helper/) · [下载单文件版](https://github.com/zhangchole/virtualCircle-Helper/raw/refs/heads/main/docs/index.html) · [反馈问题](https://github.com/zhangchole/virtualCircle-Helper/issues)
+**v0.2.1** · [下载离线包](https://zhangchole.github.io/virtualCircle-Helper/offline.zip) · [在线试用](https://zhangchole.github.io/virtualCircle-Helper/) · [下载单文件版](https://github.com/zhangchole/virtualCircle-Helper/raw/refs/heads/main/docs/index.html) · [反馈问题](https://github.com/zhangchole/virtualCircle-Helper/issues)
 
 这是玩家制作的**非官方**排布工具，与《虚环》官方没有隶属、合作或授权关系。你告诉它自己有哪些角色、心得卡和空格，它帮你规划下一格开在哪里、每张卡放在哪里。
 
@@ -69,7 +69,7 @@
 
 规则依据包括玩家提供的实机截图、手动核对结果，以及 [PackageInstaller/DataTable 的 VirtualCircle 公开快照](https://github.com/PackageInstaller/DataTable/tree/cdcb4aaf157a1095b454706fc4ce4bac2a5f7032/MasterData)。项目内置整理后的静态参数，运行时不连接快照仓库。若发现版本差异，欢迎附上芯盒名称、卡片等级和放卡前后的面板截图，记得遮住个人信息。
 
-五种芯盒的 PVE、PVP 初始格、特性格、加成规则和战斗特性数值档位参考 [ToRuTyan 的虚环芯盒配卡器](https://torutyan.github.io/vcircle-corebox/)。PVE 聚光灯++ 初始开放 8 格。村好剑的登场与克制效果只在满足前置条件时提示，不计入常驻面板。
+五种芯盒的 PVE、PVP 初始格、特性格、加成规则和战斗特性数值档位参考 [ToRuTyan 的虚环芯盒配卡器](https://torutyan.github.io/vcircle-corebox/)。PVE 聚光灯++ 初始开放 8 格。聚光灯和聚光灯++ 的芯盒特性额外攻击最多 +300、额外抗压最多 +6000、驻场增伤最多 +30%，基础星数收益不受影响。村好剑的登场与克制效果只在满足前置条件时提示，不计入常驻面板。
 
 本项目使用的 58 张心得卡图标取自 [ToRuTyan 的虚环芯盒配卡器](https://torutyan.github.io/vcircle-corebox/)，仅用于帮助玩家识别卡牌和交流排布方案。相关美术素材的权利归《虚环》官方及相应权利人所有，不在本项目代码许可范围内。如需更正署名或移除素材，请通过 [GitHub Issues](https://github.com/zhangchole/virtualCircle-Helper/issues) 联系我们，并注明涉及的卡名。
 

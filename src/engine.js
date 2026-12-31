@@ -76,7 +76,7 @@ function boardEffects(board,pos,k,stars){
  if(type==='区域骑士'&&hit)add['驻场加成']=20;
  if(type==='合锋破阵'&&stars>=100)add['驻场加成']=stars/10;
  if(type==='三角进攻'&&pos.length===3)add['连携加成']=20;
- if(type.startsWith('聚光灯')&&pos.length===1)add['驻场加成']=stars/10;
+ if(type.startsWith('聚光灯')&&pos.length===1)add['驻场加成']=Math.min(30,stars/10);
  return add
 }
 function teamPerception(state){

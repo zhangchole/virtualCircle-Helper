@@ -348,6 +348,23 @@ const observed=panels(game,gameStats);
 assert.deepEqual(observed.map(p=>p.values),[[337,5781,100,100,992,360,137,356],[318,5587,100,100,125,730,200,435],[352,4573,100,100,555,192,171,130]]);
 assert.deepEqual(observed.map(p=>p.totals),gameStats.fit.map(p=>p.totals));
 console.log('185-star panel and optimizer matched',observed.map(p=>p.power));
+const spotlightTotals=Function(src+';return panelTotals')();
+for(const id of [13009,14004]){
+ const type=boards[id].name,rates={atk:0,hp:0,allyAtk:0,allyHp:0};
+ for(const [stars,atk,hp,dmg] of [[299,598,8970,29.9],[300,600,9000,30],[301,601,9030,30],[399,699,11970,30],[400,700,12000,30],[401,701,12015,30],[500,800,13500,30]]){
+  const r=spotlightTotals(type,stars,rates,0,0,0,0);
+  assert.equal(r.attack,atk);assert.equal(r.hp,hp);
+  assert.equal(boardEffects(boards[id],[0],0,stars)['驻场加成'],dmg);
+ }
+ const boosted=spotlightTotals(type,500,{...rates,hp:15},100,1500,10,10);
+ assert.equal(boosted.attack,990);assert.equal(boosted.hp,17325);
+ const st=sample(id,[0],{});st.members={R:{base:[100,1500,100,100,100,100,100,100]}};
+ const model=Function(src+';return makeFitModel')()(st,boards[id],0);
+ const evalAt=n=>model(st.grid,st.pos,[],new Uint8Array(36),n,0,new Set(),true);
+ const high=evalAt(500);assert.equal(high.result[0].totals.attack,900);assert.equal(high.result[0].totals.hp,15000);
+ assert(Math.abs(high.utility-(100*Math.log(9)+100*Math.log(10)+30))<1e-6)
+}
+console.log('Spotlight caps: panel, duty, multipliers and fit scoring passed');
 const dutyTest=Function('s','stars',src+';return s.roles.map((_,k)=>panelTotals("",stars,dutyRates(s,k),0,0,0,0))');
 for(const [w,n] of [[29,0],[30,1],[899,1],[900,2]]){
  game.roles.forEach(r=>r[3]=w);

@@ -55,11 +55,14 @@ function panelTotals(type,stars,rates,attack,hp,atkPct,hpPct){
  const ten=Math.floor(stars/10),twenty=Math.floor(stars/20);
  const dutyAtk=rates.atk*ten+rates.allyAtk*twenty;
  const dutyHp=rates.hp*ten+rates.allyHp*twenty;
- const bonus=stars*(type.startsWith('聚光灯')?2:1);
+ // Only the extra spotlight bonuses are capped, before adjacent card multipliers.
+ const spotlight=type.startsWith('聚光灯');
+ const bonus=stars+(spotlight?Math.min(stars,300):0);
+ const hpBonus=stars*15+(spotlight?Math.min(stars*15,6000):0);
  const extraHp=type==='合锋破阵'&&stars>=100?3*stars:0;
  // Card percentages are in tenths of a percent. Round once after summing all sources.
  const apply=(v,pct)=>Math.round(v*(1000+Math.round(pct*10))/1000);
- return {attack:apply(attack+bonus+dutyAtk,atkPct),hp:apply(hp+bonus*15+extraHp+dutyHp,hpPct),
+ return {attack:apply(attack+bonus+dutyAtk,atkPct),hp:apply(hp+hpBonus+extraHp+dutyHp,hpPct),
   dutyAtk,dutyHp,shared:twenty>0&&rates.allyAtk>0}
 }
 function playerDetails(k){
