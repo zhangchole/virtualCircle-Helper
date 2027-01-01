@@ -153,7 +153,7 @@ function spatialBound(s,sets,size,pins,costs,pt,ceiling,deadline,geometry=null){
     tg===t?counts[i]-1:tags.filter(x=>x===tg).length);
   for(let tier=0;tier<=2;tier++){
    const r=tier===2?s.n:tier;
-   let value=s.pick[id]+boardStarBonus(type,s.n,t,r,logic,Math.min(5,Math.floor(sense/300)),tier===2,tier===2,r?w:0);
+   let value=s.pick[id]+boardStarBonus(type,s.n,t,r,logic,senseTier(boardSenseRule,sense),tier===2,tier===2,r?w:0);
    applyStarRule(id,t,r,r?l:0,r?p:0,r?w:0,logic,sense,count,(v,range,tg,own=true)=>{
     if(own)value+=v;
     if(tier===2&&range)for(let j=0;j<ids.length;j++)
@@ -399,7 +399,8 @@ function solve(s,report,checkOnly=false){
   trial(g,witness.pos);
   then=-Infinity;update()
  }
- let state=1;
+ // Keep single runs reproducible. Loop rounds use a fresh nonzero seed.
+ let state=s.loopSeed||1;
  // Reproducible opening, independent restarts afterwards.
  function rng(){
   if(!stars||n>=240000)return Math.random();

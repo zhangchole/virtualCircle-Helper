@@ -98,6 +98,60 @@ function teamLogic(s){
 }
 // The optimistic caller supplies maximum neighbor counts. For absence and
 // exact-count conditions allow the bonus even when that maximum is larger.
+// Only team-wide perception thresholds belong here. The adjacent character's
+// perception is evaluated separately by the individual card rules.
+const senseRules={
+ 93202:{step:800,max:30},93203:{step:700,max:30},
+ 93402:{step:800,max:30},93404:{step:400,max:30},
+ 93405:{thresholds:[600,1500]}
+};
+const boardSenseRule={step:300,max:5};
+function senseTier(rule,sense){
+ if(rule.thresholds){
+  let tier=0;
+  for(const threshold of rule.thresholds)if(sense>=threshold)tier++;
+  return tier
+ }
+ return Math.min(rule.max,Math.floor(sense/rule.step))
+}
+function nextSenseTier(s,current){
+ const board=boards[s.board].name;
+ const hasBoardRule=board==='区域骑士'||board==='合锋破阵';
+ const tiers=new Map();
+ function addRule(rule,name){
+  const levels=rule.thresholds||Array.from({length:rule.max},(_,i)=>(i+1)*rule.step);
+  for(const threshold of levels){
+   if(threshold<=current.sense)continue;
+   if(!tiers.has(threshold))tiers.set(threshold,new Set());
+   tiers.get(threshold).add(name)
+  }
+ }
+ if(hasBoardRule)addRule(boardSenseRule,board);
+ for(const {cardId} of current.rows){
+  if(senseRules[cardId])addRule(senseRules[cardId],cards[cardId].name)
+ }
+ if(!tiers.size||current.rows.every(row=>row.score>=10+cards[row.cardId].rank*5))return null;
+ // Re-score just the existing layout. A nominal threshold may affect no
+ // other card in the row, or only cards already at their star cap.
+ for(const threshold of [...tiers.keys()].sort((a,b)=>a-b)){
+  const next=makeScorer({...s,teamSense:threshold,objective:'stars'})(s.grid,s.pos,true);
+  if(next.total<=current.total)continue;
+  const sources=new Set();
+  for(const [i,row] of next.rows.entries()){
+   const old=current.rows[i];
+   if(row.score<=old.score)continue;
+   if(row.bonus>old.bonus)sources.add(board);
+   for(const [cell] of row.trace){
+    const name=cards[baseId(s.grid[cell])].name;
+    if(!tiers.get(threshold).has(name))continue;
+    const sum=(trace)=>trace.reduce((n,[j,v])=>n+(j===cell?v:0),0);
+    if(sum(row.trace)>sum(old.trace))sources.add(name)
+   }
+  }
+  return {threshold,needed:threshold-current.sense,gain:next.total-current.total,sources:[...sources]}
+ }
+ return null
+}
 function applyStarRule(id,t,r,l,p,w,logic,sense,count,give,optimistic){
    const same=()=>count(3,t),row=()=>count(1,t),floor=Math.floor;
    switch(baseId(id)){
@@ -126,8 +180,8 @@ function applyStarRule(id,t,r,l,p,w,logic,sense,count,give,optimistic){
     case 93104:give((!optimistic&&same()?0:4)+floor(w/350));break;
     case 93105:give((r?4:0)+floor(l/300));break;
     case 93201:if(optimistic||count(1)===1)give(3,1);if(l>=200)give(2,1,t);break;
-    case 93202:if(r)give(2,1);give(Math.min(30,floor(sense/800))*2,1,t);break;
-    case 93203:if(count(5,t))give(2,5);give(2+Math.min(30,floor(sense/700)));break;
+    case 93202:if(r)give(2,1);give(senseTier(senseRules[93202],sense)*2,1,t);break;
+    case 93203:if(count(5,t))give(2,5);give(2+senseTier(senseRules[93203],sense));break;
     case 93204:if(optimistic||count()===1)give(3,3);give(Math.min(30,floor(logic/650)));break;
     case 93205:give((r>=2?8:r?3:0)+floor(p/400));break;
     case 93206:give((same()?6:3)+floor(p/250));break;
@@ -137,10 +191,10 @@ function applyStarRule(id,t,r,l,p,w,logic,sense,count,give,optimistic){
     case 93304:if(count(5,t))give(3,5);if(r)give(2);break;
     case 93305:give(3+floor(l/400)*2);give(2,1,t,false);break;
     case 93401:give(2+count()*2);give(floor(l/350),3,t);break;
-    case 93402:give(2,2);give(Math.min(30,floor(sense/800)),1,t);break;
+    case 93402:give(2,2);give(senseTier(senseRules[93402],sense),1,t);break;
     case 93403:give(2,5);give(floor(p/500),5,t);break;
-    case 93404:if(optimistic||count(2)===1)give(3,2);give(Math.min(30,floor(sense/400)));break;
-    case 93405:if(r)give(1,4,t);give(+(sense>=600)+ +(sense>=1500),4);break;
+    case 93404:if(optimistic||count(2)===1)give(3,2);give(senseTier(senseRules[93404],sense));break;
+    case 93405:if(r)give(1,4,t);give(senseTier(senseRules[93405],sense),4);break;
     case 94101:if(r)give(9);give(floor(w/300),1);break;
     case 94102:give(5+floor(l/300),5,t);break;
     case 94201:give(4+floor(p/150),5);break;
@@ -162,7 +216,7 @@ function boardStarBonus(type,n,t,r,logic,senseStars,special,corner,will){
 function makeScorer(s){
  const board=boards[s.board], type=board.name,team=s.roles.slice(0,s.n);
  const logic=teamLogic(s),sense=teamPerception(s);
- const senseStars=Math.min(5,Math.floor(sense/300));
+ const senseStars=senseTier(boardSenseRule,sense);
  const tag={},caps={};for(const id in s.pick){tag[id]=cards[baseId(id)].tag;caps[id]=10+cards[baseId(id)].rank*5}
  const starsOnly=s.objective==='stars';
  const tower=team.findIndex(([name])=>zeroDodge(s,name));
@@ -228,7 +282,7 @@ function makeScorer(s){
   fit??=makeFitModel(s,board,logic);
   const {utility,result}=fit(g,pos,list,masks,total,audience,seenTraits,detail);
   const value=starsOnly?starValue:utility*10000+total;
-  return detail?{value,fit:result,total,feat,traits:seenTraits.size,gold,purple,blue,boosted,audience,touch,linked,rows,base,extra,cardSum,overflow,logic,sense}:value
+  return detail?{value,utility,fit:result,total,feat,traits:seenTraits.size,gold,purple,blue,boosted,audience,touch,linked,rows,base,extra,cardSum,overflow,logic,sense}:value
  }
  return evaluate
 }

@@ -23,6 +23,7 @@ for k in ['style.css','data.js','attributes.js','roster.js','panel.js','fit.js',
         icons=json.loads((base/'card-icons.json').read_text(encoding='utf8'))
         source+='\n'.join(f'.card-art-{int(i)}{{--image:url("{url}")}}' for i,url in icons.items())
     html=html.replace('/*'+name+'*/',source)
+html=html.replace('/*SENSE_IMAGE*/',base64.b64encode((base/'team-sense.png').read_bytes()).decode('ascii'))
 html=html.replace('/*CHANGELOG*/',json.dumps([{k:release[k] for k in ('version','date','notes')},*release.get('history',[])],ensure_ascii=False).replace('<',r'\u003c'))
 html=html.replace('/*VERSION*/',version).replace('/*BUILD_DATE*/',date.today().isoformat())
 (out/'index.html').write_bytes(html.encode('utf8'))

@@ -13,7 +13,7 @@
 <div id="market" hidden>
 <div class="filters">
 <p id="atlasHint">您可以点击或者拖动，将对应心得卡加入牌库。</p>
-<div id="marketActions"><button class="primary" onclick="browseCards(true)">＋ 添加商品卡</button><button onclick="clearSide(true)">清空商品</button></div>
+<div id="marketActions"><button class="primary" onclick="browseCards(true)">＋ 添加商品卡</button><button class="scanAction" onclick="openScan()">识别截图</button><button onclick="clearSide(true)">清空商品</button></div>
 <div id="shopBill" hidden>
 <div class="budgetLine"><label>总预算 <span class="ptField"><input id="balancePT" type="number" min="0" onchange="changeBudget(this)"> PT</span></label><b id="remainingPT" aria-live="polite"></b></div>
 <div class="spendMeter" aria-hidden="true"><span id="spentBar"></span></div>
@@ -31,7 +31,8 @@
 <div id="players"></div></div>
 <div id="lineup" role="group" aria-label="上场人员" hidden></div>
 <div class="searchSetup">
-<div class="line"><label for="teamSense">队伍感知总和</label><input id="teamSense" type="number" min="0" inputmode="numeric" aria-describedby="senseHint"></div>
+<div class="line"><div class="senseLabel"><label for="teamSense">队伍感知总和</label><button type="button" aria-haspopup="dialog" onclick="showSenseLocation()">在哪看？</button></div><input id="teamSense" type="number" min="0" inputmode="numeric" aria-describedby="senseHint senseTierHint"></div>
+<div class="attrnote" id="senseTierHint"></div>
 <div class="attrnote" id="senseHint">含上阵和场下角色，直接填全队总和。</div>
 <div id="attr"></div>
 
@@ -39,7 +40,7 @@
 <section class="center">
 <div class="planner">
 <div class="boardtools"><div class="seg"><button id="move" onclick="mode('move')">移动</button><button id="pin" onclick="mode('pin')" title="点选角色或心得卡，固定或解除固定">固定位置</button></div><button onclick="resetBoard()" title="按高级选项重置棋盘">重置</button><button onclick="undo()" id="undo">撤销</button><div class="unlockSetup" id="unlockSetup"><div><label for="expand">可解锁格数</label><div id="expandNote" hidden></div></div><span class="stepper"><button type="button" aria-label="减少可解锁格数" onclick="stepNumber(this,-1)">−</button><input id="expand" type="number" min="0" max="36" placeholder="0" aria-describedby="expandNote"><button type="button" aria-label="增加可解锁格数" onclick="stepNumber(this,1)">+</button></span></div></div>
-<div class="solveTools"><select id="objective" aria-label="自动排布目标"><option value="fit">角色收益优先</option><option value="stars">总星数优先</option></select><div class="searchField" title="建议先用 3 秒快排，可重置后多试几次，或选 60 秒深入搜索。15 秒提升可能有限，强制穷举可能耗时很久。"><label for="deep">搜索方式</label><select id="deep"><option value="3">快速 · 3 秒</option><option value="15">深入 · 15 秒</option><option value="60">深入 · 60 秒</option><option value="all">强制穷举</option></select></div><button class="primary" id="go" onclick="run()">自动排布</button></div>
+<div class="solveTools"><select id="objective" aria-label="自动排布目标"><option value="fit">角色收益优先</option><option value="stars">总星数优先</option></select><div class="searchField" title="建议先用 3 秒快排，可重置后多试几次，或选 60 秒深入搜索。15 秒提升可能有限，强制穷举可能耗时很久。"><label for="deep">搜索方式</label><select id="deep"><option value="3">快速 · 3 秒</option><option value="loop">循环 · 3 秒</option><option value="15">深入 · 15 秒</option><option value="60">深入 · 60 秒</option><option value="all">强制穷举</option></select></div><button class="primary" id="go" onclick="run()">自动排布</button></div>
 <div id="progress" role="status"></div>
 </div>
 <div class="boardpane" id="boardPane"><div class="boardhead"><div><span id="bname"></span><small id="unlocks"></small></div><div class="boardActions"><button id="requiredButton" onclick="editRequired()">必开格子</button><button id="savedLayouts" onclick="openLayouts()" aria-haspopup="dialog">历史方案</button></div><div id="total"></div></div>
@@ -63,8 +64,9 @@
 <button class="scanAction" onclick="openScan()"><svg id="scanIcon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9V5a2 2 0 0 1 2-2h4m6 0h4a2 2 0 0 1 2 2v4M3 15v4a2 2 0 0 0 2 2h4m6 0h4a2 2 0 0 0 2-2v-4M4 12h16"/></svg>识别截图</button>
 </div>
 <div class="stockSettings">
-<button id="mustChoose" onclick="chooseTraits()">必激活特性</button><button class="clearStock" onclick="clearSide(false)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7m4-7v7"/></svg>清空</button>
+<button id="mustChoose" onclick="chooseTraits()">必激活特性</button><button class="clearStock" aria-describedby="relayClearHint" title="清空会保留开局中继卡，单张移除请点 ×" onclick="clearSide(false)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7m4-7v7"/></svg>清空</button>
 </div>
+<p id="relayClearHint" hidden>清空会保留开局中继卡。单张移除请点卡面 ×。</p>
 <div id="requiredNames"></div>
 <div class="shelfTitle"><b>心得卡库存</b><span id="selected"></span></div><div id="reserveLabel"></div>
 </div><div class="catalog" id="catalog"></div><div class="note" id="cardHelp"></div></div></section>

@@ -1,6 +1,18 @@
 # 虚环 · 芯盒排布助手
 
-**v0.2.2** · [下载离线包](https://zhangchole.github.io/virtualCircle-Helper/offline.zip) · [在线试用](https://zhangchole.github.io/virtualCircle-Helper/) · [下载单文件版](https://github.com/zhangchole/virtualCircle-Helper/raw/refs/heads/main/docs/index.html) · [反馈问题](https://github.com/zhangchole/virtualCircle-Helper/issues)
+**v0.2.3** · [下载离线包](https://zhangchole.github.io/virtualCircle-Helper/offline.zip) · [在线试用](https://zhangchole.github.io/virtualCircle-Helper/) · [下载单文件版](https://github.com/zhangchole/virtualCircle-Helper/raw/refs/heads/main/docs/index.html) · [反馈问题](https://github.com/zhangchole/virtualCircle-Helper/issues)
+
+## 更新日志
+
+### v0.2.3 · 2027-01-01
+
+- 新增「循环 · 3 秒」搜索。首轮建立基线，连续两轮未提升自动停止。可随时手动停止，保留最佳方案，一次撤销即可回到搜索前。
+- 高级选项新增「使用经典竖排牌库」，默认关闭。经典版仍在测试中，可能出现显示或操作异常。遇到问题请关闭该选项，切回方格牌库。
+- 「队伍感知总和」旁新增「在哪看？」图示，输入框下方显示当前排布的下一档感知需求和预计加星。
+- 心得商店恢复「识别截图」入口。可直接核对商品卡和预算，图鉴继续提供点选与拖动提示。
+- 库存一键清空会保留开局中继卡、等级和棋盘位置。需要移除时，请解除固定并撤回库存，再点卡面 ×。
+
+历次更新可在「公告与指南」的「更新公告」中查看。
 
 这是玩家制作的**非官方**排布工具，与《虚环》官方没有隶属、合作或授权关系。你告诉它自己有哪些角色、心得卡和空格，它帮你规划下一格开在哪里、每张卡放在哪里。
 
@@ -30,6 +42,8 @@
 - 心得卡按下方品质色条、右上角类别和图案匹配。商店只识别完整卡图，卡面或价格栏被截断时默认跳过。请保留交易栏，导入前逐张核对卡名和来源。新卡默认 1 级，棋盘结算星数不会作为卡片等级导入。
 
 ### 中继空间（测试中）
+
+库存一键清空会保留开局带入的中继卡、当前等级和棋盘位置。要移除某张中继卡，请先解除固定并撤回库存，再点击卡面上的 ×。
 
 在高级选项中设置等级并勾选要带入的卡。开启后对所有对局生效，每次新一局将勾选的卡各加入库存一张。关闭后保留预设。商店同名卡默认 1 级。
 

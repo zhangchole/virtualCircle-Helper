@@ -52,7 +52,7 @@ let s=startBoard({shop:{unset:true,only:true,budgeted:false,offers:{},pt:null},g
 const key='virtualring.box.v1',teamLimit=4;
 function check(x){
  const num=(n,max)=>Number.isInteger(n)&&n>=0&&n<=max;
- if(!Object.hasOwn(boards,x.board)||!Number.isInteger(x.board)||!num(x.n,boards[x.board].max)||x.n<0||!['3','15','60','all'].includes(x.deep)||typeof x.fixed!=='boolean'||!Array.isArray(x.roles)||x.roles.length!==x.n||!x.roles.every(r=>Array.isArray(r)&&r.length===4&&typeof r[0]==='string'&&r[0].length<=8&&r.slice(1).every(n=>num(n,9999))))throw Error();
+ if(!Object.hasOwn(boards,x.board)||!Number.isInteger(x.board)||!num(x.n,boards[x.board].max)||x.n<0||!['3','loop','15','60','all'].includes(x.deep)||typeof x.fixed!=='boolean'||!Array.isArray(x.roles)||x.roles.length!==x.n||!x.roles.every(r=>Array.isArray(r)&&r.length===4&&typeof r[0]==='string'&&r[0].length<=8&&r.slice(1).every(n=>num(n,9999))))throw Error();
  if(!Array.isArray(x.open)||x.open.length!==36||!x.open.every(b=>typeof b==='boolean')||!Array.isArray(x.grid)||x.grid.length!==36||!Array.isArray(x.pos)||x.pos.length&&(x.pos.length>x.n||!valid({...x,n:x.pos.length}))||!x.pick||Array.isArray(x.pick)||typeof x.pick!=='object'||!Object.keys(x.pick).every(id=>Number.isSafeInteger(+id)&&+id>0&&String(+id)===id&&Object.hasOwn(cards,baseId(id))&&num(x.pick[id],9)&&x.pick[id]>0))throw Error();
  if(x.shop){
   const {mode,offers,pt,prices,levels}=x.shop;
@@ -307,11 +307,20 @@ $('teamSense').oninput=e=>{
  if((s.teamSense??null)===value)return;
  before();s.teamSense=value;draw()
 };
+function showSenseLocation(){
+ modal(`<section class="senseLocation">
+  <h3>游戏里怎么看队伍感知？</h3>
+  <p>在芯盒界面，点击顶部「可解锁格子数」右侧的问号。弹窗右上角的<strong>「当前团队感知」</strong>就是要填写的总和。</p>
+  <div class="senseImage"><img src="data:image/png;base64,/*SENSE_IMAGE*/" alt="芯盒顶部的问号用红圈标出，弹窗右上角的当前团队感知为 3720"><span aria-hidden="true">当前团队感知 3720</span></div>
+  <p>图中示例为 <strong>3720</strong>。直接填入游戏显示的总和即可，包含替补，无需逐个相加。清空输入框可恢复自动合计。</p>
+  <button class="primary" onclick="$('dialog').close();$('teamSense').focus()">返回填写</button>
+ </section>`)
+}
 function showTeamSense(){
  const input=$('teamSense'),auto=s.teamSense==null;
  input.value=auto?stats.sense:s.teamSense;
  input.placeholder='全队总和';
- $('senseHint').textContent=auto?'自动合计上场和替补感知，未填按 0 计算。':'已手动填写，清空后恢复自动合计。'
+ $('senseHint').textContent=auto?'可直接填游戏里的「当前团队感知」。自动合计时未填按 0 计算。':'已手动填写，清空后恢复自动合计。'
 }
 $('teamSense').onblur=showTeamSense;
 function chooseObjective(value){
@@ -406,9 +415,23 @@ function removeRelay(id){
  if(!s.relay?.[id])return;
  before();delete s.relay[id];s.relayExcluded=s.relayExcluded?.filter(v=>v!==id);persist();drawRelay()
 }
+// Display preference only. Both views use the same physical card IDs and
+// inventory actions, and the preference stays outside exported game data.
+const classicKey='virtualring.classicLibrary';
+let classicLibrary=false;
+try{classicLibrary=localStorage.getItem(classicKey)==='1'}catch{}
+function setClassicLibrary(enabled){
+ classicLibrary=enabled;
+ try{localStorage.setItem(classicKey,enabled?'1':'0')}catch{}
+ library();
+ if($('picker').open)drawPicker()
+}
 function advancedOptions(){
  modal(`<h3>高级选项</h3>
   <p class="advancedWarning"><strong>⚠ 使用提醒</strong>　同时开启多个高级选项时，某些组合可能出现意外问题。若遇到异常，请尝试逐项关闭后重试。</p>
+  <h4>牌库界面</h4>
+  <label class="budgetSwitch"><input type="checkbox" ${classicLibrary?'checked':''} onchange="setClassicLibrary(this.checked)">使用经典竖排牌库</label>
+  <p class="advancedWarning"><strong>旧版界面测试中</strong>　部分操作可能出现意外问题。遇到异常时可关闭此选项，切回方格牌库。切换会保留当前库存、等级和棋盘。</p>
   <h4>中继空间</h4>
   <label class="budgetSwitch"><input type="checkbox" ${s.relayEnabled===false?'':'checked'} onchange="setRelayEnabled(this.checked)">启用中继空间</label>
   <p class="advancedWarning">${relayWarning}</p>
@@ -477,6 +500,17 @@ function draw(keepInput=false){
  $('mustChoose').title=marking?'完成多选，返回备选栏':missing.length?'未激活：'+missing.map(id=>cards[id].name).join('、'):'选择必须激活的心得卡特性';
  $('undo').disabled=!historyStack.length;
  if(document.activeElement!==$('teamSense'))showTeamSense();
+ const tier=nextSenseTier(s,stats);
+ const hint=$('senseTierHint');
+
+ if(tier){
+  hint.textContent='距下一档还差 '+tier.needed+' 感知 · '+tier.threshold+' 时预计 +'+tier.gain+'★（'+tier.sources.join('、')+'）';
+ }else if(!stats.rows.length){
+  hint.textContent='放入心得卡后，将显示当前排布的感知加星档位。';
+ }else{
+  hint.textContent='当前排布没有可继续加星的感知档位。';
+ }
+ hint.title=hint.textContent;
  $('attr').innerHTML='<span>芯盒逻辑 <b>'+stats.logic+'</b></span><span>队伍感知'+(s.teamSense==null?'（自动）':'')+' <b>'+stats.sense+'</b></span>';
  $('bname').textContent=b.name;$('unlocks').textContent=(s.board>=14000?'PVP':'PVE')+'　·　已解锁 '+open+' / 36';
  $('total').innerHTML='<span>总星数</span>★ '+(valid(s)?stats.total:'—');
@@ -977,7 +1011,41 @@ function levelSelect(uid,id=baseId(uid),atlas=false,relay=false){
   <button type="button" aria-label="提高${label}等级" onclick="stepNumber(this,1)">+</button>
  </span>`
 }
+function classicLevel(id,uid,atlas=false){
+ const level=uid?s.pick[uid]:(atlas?atlasLevels:pickerLevels)[id]??1;
+ const change=uid?'setStars('+uid+',this.value)':(atlas?'atlasLevels':'pickerLevels')+'['+id+']=+this.value';
+ const options=Array.from({length:9},(_,i)=>'<option value="'+(i+1)+'" '+(level===i+1?'selected':'')+'>等级 '+(i+1)+'</option>').join('');
+ return '<select aria-label="'+esc(cards[id].name)+'等级" onchange="'+change+'">'+options+'</select>'
+}
+function classicCard(id,uid,atlas=false){
+ const card=cards[id],name=esc(card.name),at=uid?s.grid.indexOf(uid):-1;
+ const mark=uid&&s.must?.includes(id);
+ const price=uid?s.shop?.offers[uid]?priceLabel(uid,s.shop):'':!atlas&&charge?offerPrice(id,s.shop)+' PT':'';
+ const title=esc(card.desc+(card.battle?' · '+traitText(id):''));
+ const icon='<span class="icon">'+cardIcon(id)+'</span>';
+ const info='<span class="classicName">'+name+'<small>'+tags[card.tag]+' · '+ranks[card.rank]+'卡'+(price?' · '+price:'')+'</small></span>';
+ const attrs=uid?' data-copy="'+uid+'"':'';
+ const head='<div class="classicRow'+(mark?' requiredCard':'')+(uid&&pending===uid?' readyCard':'')+'" style="'+color(card)+'" data-card="'+id+'"'+attrs+'>';
+ if(uid&&marking){
+  return head+'<button class="classicFace" aria-pressed="'+!!mark+'" '+(card.battle?'':'disabled')+' onclick="markTrait('+id+')" title="'+title+'">'+icon+info+'<small>'+(mark?'必 · ':'')+'等级 '+s.pick[uid]+(at<0?'':' · '+xy(at))+'</small></button></div>'
+ }
+ const action=uid?'data-grip="'+uid+'"':atlas?'data-atlas="'+id+'" onclick="takeAtlas('+id+')"':'onclick="addToStock('+id+')"';
+ const face='<button class="classicFace '+(uid||atlas?'grip':'')+'" '+action+' title="'+title+'">'+icon+info+(mark?'<span class="mustBadge">必</span>':'')+'</button>';
+ const remove=uid?'<button class="del" aria-label="移除'+name+'" '+(s.pins.includes(at)?'disabled':'')+' onclick="discard('+uid+')">×</button>':'<button class="plus" aria-label="添加'+name+'" onclick="'+(atlas?'takeAtlas':'addToStock')+'('+id+')">+</button>';
+ return head+face+classicLevel(id,uid,atlas)+remove+'</div>'
+}
+function classicPickerRow(id,ids){
+ const owned=ids.filter(uid=>baseId(uid)===id);
+ const rows=owned.map(uid=>{
+  const at=s.grid.indexOf(uid);
+  const locked=s.pins.includes(at);
+  return '<div class="classicCopy" data-copy="'+uid+'"><span>'+(at<0?'备选':xy(at))+(locked?' · 已固定':'')+'</span>'+
+   classicLevel(id,uid)+'<button class="del" aria-label="移除'+esc(cards[id].name)+'" '+(locked?'disabled':'')+' onclick="discard('+uid+')">×</button></div>'
+ }).join('');
+ return '<div class="classicGroup">'+classicCard(id,0)+'<div class="classicCopies">'+rows+'</div></div>'
+}
 function cardSquare(id,uid,inPicker=false,atlas=false){
+ if(classicLibrary&&!inPicker)return classicCard(id,uid,atlas);
  const c=cards[id],at=uid?s.grid.indexOf(uid):-1,marked=!inPicker&&s.must?.includes(id);
  const name=uid?copyLabel(uid):c.name;
  const label=esc(name),title=esc(c.name+' · '+tags[c.tag]+' · '+ranks[c.rank]+'卡　'+c.desc+(c.battle?'　战斗特性：'+traitText(id):''));
@@ -1042,16 +1110,32 @@ function toggleUnit(k){
 }
 function sideOffers(uid){return !!(s.shop?.budgeted&&s.shop.offers[uid])}
 function clearSide(paid){
- if(!s.shop?.budgeted&&!s.shop?.only)return clearPool();
- const ids=stockOrder().filter(uid=>!!s.shop.offers[uid]===paid);
- if(!ids.length)return;
- if(s.pins.some(i=>ids.includes(s.grid[i])))return pinWarning();
+ const separate=s.shop?.budgeted||s.shop?.only;
+ clearPool(separate?paid:null)
+}
+function clearPool(paid=null){
+ // Protect the actual opening copies, including any later level edits.
+ // Same-name purchases and other copies remain eligible for removal.
+ const opening=new Set(s.relayOpening||[]);
+ const removed=new Set(stockOrder().filter(uid=>
+  !opening.has(uid)&&(paid===null||!!s.shop?.offers[uid]===paid)
+ ));
+ const keepNotice=paid!==true&&opening.size?'已保留 '+opening.size+' 张中继卡，单张移除请点 ×':'';
+ if(!removed.size){
+  if(keepNotice)toast(keepNotice);
+  return
+ }
+ if(s.pins.some(i=>removed.has(s.grid[i])))return pinWarning();
  before();
- s.grid=s.grid.map(uid=>ids.includes(uid)?0:uid);
- s.relayOpening=s.relayOpening?.filter(id=>!ids.includes(id));
- for(const uid of ids){delete s.pick[uid];delete s.shop.offers[uid]}
+ s.grid=s.grid.map(uid=>removed.has(uid)?0:uid);
+ s.stockOrder=stockOrder().filter(uid=>!removed.has(uid));
+ for(const uid of removed){
+  delete s.pick[uid];
+  if(s.shop)delete s.shop.offers[uid]
+ }
  s.must=(s.must||[]).filter(id=>copies(id).length);
- marking=false;library();draw()
+ marking=false;library();draw();
+ if(keepNotice)toast(keepNotice)
 }
 function drawMarket(){
  const paid=!!s.shop?.budgeted;
@@ -1065,7 +1149,9 @@ function drawMarket(){
  $('goods').innerHTML=ids.map(uid=>{
   const id=baseId(uid),on=s.grid.includes(uid);
   const badge=on?'已选购':copies(id).some(u=>!sideOffers(u))?'已有':'';
-  return '<div class="product'+(on?' chosen':'')+'">'+cardSquare(id,uid)+(badge?'<b>'+badge+'</b>':'')+'</div>'
+  const card=cardSquare(id,uid);
+  if(classicLibrary&&badge)return '<div class="product'+(on?' chosen':'')+'">'+card.replace('</small>',' · '+badge+'</small>')+'</div>';
+  return '<div class="product'+(on?' chosen':'')+'">'+card+(badge?'<b>'+badge+'</b>':'')+'</div>'
  }).join('')||'<p class="stockEmpty">识别完整商品卡或待购买卡，或点击「添加商品卡」。</p>'
 }
 function filterAtlas(type,rank){
@@ -1116,6 +1202,8 @@ function applyUnit(next){
 }
 
 function library(){
+ for(const zone of ['catalog','goods','picker'])$(zone).classList.toggle('classicLibrary',classicLibrary);
+ $('relayClearHint').hidden=!s.relayOpening?.length;
  if(marking&&!Object.keys(s.pick).some(uid=>cards[baseId(uid)].battle))marking=false;
  drawMarket();
  const order=s.stockOrder=stockOrder();
@@ -1174,7 +1262,8 @@ function drawPicker(reset=false){
   const c=cards[id];return (!cardFilter||c.tag===cardFilter)&&(!rank||c.rank===rank)&&c.name.includes(q)
  }).sort((a,b)=>cards[b].rank-cards[a].rank||a-b);
  const list=$('pickerList'),scroll=list.scrollTop;
- list.innerHTML=ids.map(id=>cardSquare(id,0)).join('')||'<p class="stockEmpty">没有匹配的卡片</p>';
+ const owned=classicLibrary?pickerCopies():[];
+ list.innerHTML=ids.map(id=>classicLibrary?classicPickerRow(id,owned):cardSquare(id,0)).join('')||'<p class="stockEmpty">没有匹配的卡片</p>';
  list.scrollTop=reset?0:scroll;
  drawStock()
 }
@@ -1185,6 +1274,10 @@ function drawStock(added=0,append=true){
  const ids=pickerCopies();
  const list=$('stockList'),scroll=list.scrollTop,left=list.scrollLeft;
  $('pickerCount').textContent=ids.length+' 张';
+ if(classicLibrary){
+  $('pickerHint').textContent='经典牌库测试中 · 已有 '+ids.length+' 张。点击卡名或 + 添加，逐张选择等级。遇到异常可在高级选项切回方格。';
+  return
+ }
  list.innerHTML=ids.map(uid=>cardSquare(baseId(uid),uid,true)).join('')||'<p class="stockEmpty">点击左侧卡面<br>或拖到这里</p>';
  list.scrollTop=added&&append?list.scrollHeight:scroll;
  list.scrollLeft=added&&append?list.scrollWidth:left;
@@ -1197,7 +1290,7 @@ function addToStock(id,index=null){
  const level=pickerLevels[id];
  const target=index==null?null:pickerCopies()[index];
  const uid=pick(id,level,charge,target==null?null:stockOrder().indexOf(target));
- drawStock(uid,index===null)
+ if(classicLibrary)drawPicker();else drawStock(uid,index===null)
 }
 $('quality').onclick=e=>{
  const btn=e.target.closest('[data-quality]');
@@ -1221,6 +1314,10 @@ function stockGap(x,y,zone='stockList'){
  for(const [i,r] of rects.entries()){
   const distance=Math.abs(y-(r.top+r.bottom)/2);
   if(distance<best){nearest=i;best=distance}
+ }
+ if(classicLibrary&&zone==='catalog'){
+  const r=rects[nearest],after=y>=(r.top+r.bottom)/2;
+  return {node:nodes[nearest],index:nearest+Number(after),side:after?'after':'before'}
  }
  const top=rects[nearest].top;
  let end=nearest;
@@ -1255,12 +1352,12 @@ function setStars(uid,v){
  if(!s.pick[uid]||s.pick[uid]===v)return;
  before();
  s.pick[uid]=v;
- library();draw();if($('picker').open)drawStock()
+ library();draw();if($('picker').open){if(classicLibrary)drawPicker();else drawStock()}
 }
 function discard(uid){
  if(s.pins.includes(s.grid.indexOf(uid)))return pinWarning();
  before();s.relayOpening=s.relayOpening?.filter(id=>id!==uid);s.stockOrder=stockOrder().filter(id=>id!==uid);delete s.pick[uid];if(s.shop){delete s.shop.offers[uid];}if(!copies(baseId(uid)).length)s.must=s.must?.filter(id=>id!==baseId(uid));s.grid=s.grid.map(x=>x===uid?0:x);
- draw();library();if($('picker').open)drawStock()
+ draw();library();if($('picker').open){if(classicLibrary)drawPicker();else drawStock()}
 }
 function pick(id,level,paid=false,index=null){
  before();let uid=id;
@@ -1274,7 +1371,6 @@ function pick(id,level,paid=false,index=null){
  s.pick[uid]=level??1;
  draw();library();return uid
 }
-function clearPool(){if(s.pins.length)return toast('请先在「固定位置」中全部解除，再清空卡库');before();s.pick={};s.relayOpening=[];s.stockOrder=[];if(s.shop){s.shop.offers={};s.shop.levels={}}s.must=[];s.grid.fill(0);marking=false;library();draw()}
 function modal(html){$('content').innerHTML=html;$('dialog').showModal()}
 function statValue(name,scales,v){
  if(scales)return valid(s)?'+'+stats.total:'总星数';
@@ -1516,6 +1612,7 @@ function showGuide(){
  </section>
  <section id="guideUsage">
  <h4>搜索建议 · 先试 3 秒，想深入再选 60 秒</h4>
+ <p>「循环 · 3 秒」自动重复快排。首轮建立基线，后续按当前目标比较，连续两轮未提升就停止。可随时手动停止，保留最佳方案，撤销一次即可回到搜索前。</p>
  <p>建议先用「快速 · 3 秒」。想多试几种摆法，可以保存满意的方案，再重置并多跑几次。也可以直接选「深入 · 60 秒」，尝试更大范围的局部重排。多次搜索可能得到相同结果。</p>
  <p>目前不优先推荐 15 秒和强制穷举。15 秒有时比快排多等一会儿，星数却没变。强制穷举适合验证小规模排布，组合多时可能耗时很久。想提前结束可点「停止搜索」，保留已找到的最佳方案。</p>
  <p>重置默认清除手动开格、固定位置和必开格子，可在「高级选项」中分别选择保留。遇到满意的排布，记得先在「历史方案」里保存。</p>
@@ -1526,7 +1623,7 @@ function showGuide(){
  <h4>截图导入 · 默认追加</h4><p>分批截图时选「追加库存」，每张都会加入。截图有重叠时可删除重复行，或选「补齐库存」。例如已有 2 张，截图有 3 张，追加后共 5 张，补齐后共 3 张。库存卡和商品卡分开计数。</p>
  <h4>队伍与上场人员</h4><p>队伍最多 4 人（含替补）。点角色加入队伍，再点移除。上场名额满后，新队员自动成为替补。换人时先取消原队员的勾选，再勾选替补。</p>
  <h4>多轮开格</h4><p>下一轮直接填游戏显示的剩余可解锁格数，原棋盘和库存会保留。比如上轮已开 6 格，这轮还可开 4 格，就填 4。自动排布共可用 10 个额外格，手动开格保留，自动开格可重选。重置会返还收回的格数。</p>
- <h4>队伍感知</h4><p>PVE 和 PVP 都会合计上场与替补的感知。手填总和会覆盖自动值，清空即可恢复。芯盒逻辑只计算上场角色。</p>
+ <h4>队伍感知</h4><p>在游戏芯盒顶部点击「可解锁格子数」旁的问号，查看「当前团队感知」。PVE 和 PVP 都会合计上场与替补的感知。手填总和会覆盖自动值，清空即可恢复。芯盒逻辑只计算上场角色。</p>
  <h4>如何锁定角色或心得卡</h4><p>先选「固定位置」，再点棋盘上的角色或卡，看到锁定标记才生效。再次点击可解锁。「必开格子」只保证格子打开，不固定格子上的内容。</p>
  ${feedbackNote}
  </section></section>`)
@@ -1657,7 +1754,13 @@ function confirmTeamSense(){
 }
 function run(){
  if(requiredDraft)return;
- if(worker){if(worker.hasLayout)saveLayout();stop();return}
+ if(worker){
+  if(worker.hasLayout)saveLayout();
+  const message=worker.loopStatus?.();
+  stop();
+  if(message)$('progress').textContent=message+' · 手动停止，已保留当前最佳方案';
+  return
+ }
  if(!poolMode())return askPool();
  if(!s.n)return toast('请先加入队员并勾选至少一名上场人员');
  const {open:origin,steps:previous,expand:extra}=planningBase(s),opened=origin.filter(Boolean).length;
@@ -1671,8 +1774,28 @@ function run(){
  const initial=stats.total;before();action='move';draw();
  rememberSearch({input:snapshot(),result:null});
  const w=worker=solverWorker();
+ const looping=s.deep==='loop',stars=s.objective==='stars';
+ const goal=stars?'总星数优先':'角色收益优先';
+ // One undo entry and one immutable input for the entire search. In particular,
+ // a round must not spend the previous round's planned unlocks a second time.
+ const input=trace.input.state;
+ const scoreBenefits=looping&&!stars?makeScorer(input):null;
+ let round=1,stale=0,best=-Infinity,baseline=-Infinity,elapsedTotal=0,scoredTotal=0;
+ let lastOutcome='';
+ function startRound(){
+  baseline=best;
+  const seed=round===1?1:(Math.random()*4294967295|0)||1;
+  w.postMessage({...input,deep:'3',loopSeed:seed})
+ }
+ function loopStatus(){
+  const outcome=round===1?'建立基线':best>baseline?'本轮已提升':'本轮暂无提升';
+  const previous=lastOutcome?' · 上轮'+lastOutcome:'';
+  return goal+' · 第 '+round+' 轮 · '+outcome+previous+' · 连续无提升 '+stale+'/2'+
+    (stars&&w.hasLayout?' · 最佳 '+stats.total+' 星':'')
+ }
+ if(looping)w.loopStatus=loopStatus;
  historyButton();
- $('go').textContent='■　停止搜索';$('progress').textContent='正在生成合法排布…';
+ $('go').textContent='■　停止搜索';$('progress').textContent=looping?loopStatus():'正在生成合法排布…';
  w.onmessage=e=>{
   if(w!==worker)return;
   const d=e.data;
@@ -1690,12 +1813,44 @@ function run(){
      d.g.some((id,i)=>id&&(!open[i]||d.pos.some(p=>sq(p).includes(i))))){
    stop();toast('排布位置校验未通过，已保留原布局');return
   }
+  // Compare the primary objective only. Star-mode tie breakers do not
+  // count as an improvement, and never replace the best layout on a tie.
+  // Compare raw utility so a star-only tie breaker cannot extend a fit loop.
+  const value=!looping?0:stars?Math.floor(d.best/10000):scoreBenefits(d.g,d.pos,true).utility;
+  if(looping&&!Number.isFinite(value)){stop();return toast('搜索评分异常，已保留当前方案')}
+  const accept=!looping||value>best;
   if(extra){
    const route=unlockRoute(s.board,d.open,previous);
    if(!route.legal||route.steps.length!==previous.length+extra||origin.some((v,i)=>v&&!d.open[i])){
      stop();toast('开格路径校验未通过，保留原布局');return
    }
-   s.steps=route.steps;s.planned=route.steps.slice(previous.length);s.open=d.open;s.expand=0
+   if(accept){s.steps=route.steps;s.planned=route.steps.slice(previous.length);s.open=d.open;s.expand=0}
+  }
+  if(looping){
+   if(accept){
+    best=value;s.grid=d.g;s.pos=d.pos;w.hasLayout=true;
+    rememberSearch({...trace,result:snapshot(),elapsed:elapsedTotal+d.elapsed,scored:scoredTotal+d.n,complete:false});
+    draw();library()
+   }
+   if(!d.done){
+    $('progress').textContent=loopStatus()+' · '+d.elapsed.toFixed(1)+' / 3 秒';
+    return
+   }
+   // Count completed rounds, never intermediate progress messages.
+   if(round>1)stale=best>baseline?0:stale+1;
+   elapsedTotal+=d.elapsed;scoredTotal+=d.n;
+   const summary=loopStatus().replace('本轮暂无提升','本轮未提升');
+   if(stale>=2){
+    rememberSearch({...trace,elapsed:elapsedTotal,scored:scoredTotal,complete:true});
+    saveLayout();stop();
+    $('progress').textContent=summary+' · 连续两轮未提升，自动停止';
+    return
+   }
+   lastOutcome=round===1?'建立基线':best>baseline?'有提升':'未提升';
+   round++;
+   $('progress').textContent=loopStatus();
+   startRound();
+   return
   }
   const changed=!!extra||s.grid.join()!=d.g.join()||s.pos.join()!=d.pos.join();
   s.grid=d.g;s.pos=d.pos;
@@ -1703,11 +1858,9 @@ function run(){
   w.hasLayout=true;
   if(d.done){saveLayout(d.backup);stop()}
   if(changed||d.done){draw();library();}
-  const stars=s.objective==='stars';
   const status=stars&&d.done
    ?(d.upper===stats.total?'总星数已证最优':'限时最佳 · 理论上限 '+d.upper+' 星 · 最多差 '+(d.upper-stats.total)+' 星')
    :d.done?(d.exact?'已遍历 · 推荐布局':'限时搜索 · 推荐布局'):(d.exact?'穷举中':'搜索中');
-  const goal=stars?'总星数优先':'角色收益优先';
   const elapsed=d.elapsed.toFixed(1)+' 秒';
   const phase=d.warming?'穷举前快速选优':d.exact?'穷举中 · '+d.branches.toLocaleString()+' 个分支':
    d.repairs?'局部重排 '+d.repairs.toLocaleString()+' 次':d.restarts?'已换起点 '+d.restarts+' 次':'搜索中';
@@ -1718,7 +1871,7 @@ function run(){
     (d.stalled>=2?' · '+Math.floor(d.stalled)+' 秒未提升':'')
  };
  w.onerror=e=>{stop();draw();toast('计算异常，请检查浏览器是否允许本地 Worker')};
- w.postMessage(s)
+ if(looping)startRound();else w.postMessage(s)
 }
 document.addEventListener('keydown',e=>{if(e.key==='Escape'){if(requiredDraft)return exitRequired();cancelGesture();pending=0;selected=-1;library();draw()}});
 bindPanel();

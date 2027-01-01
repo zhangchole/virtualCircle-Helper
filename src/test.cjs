@@ -6,6 +6,27 @@ function sample(board,pos,units,lv=1,logic=0,sense=0,will=0){
  let grid=cells.map(i=>units[i]||0);
  return {board,grid,open:cells.map(()=>true),roles:pos.map(()=>['R',logic,sense,will]),n:pos.length,pos,fixed:true,pick:Object.fromEntries(Object.values(units).map(id=>[id,lv])),deep:'3'}
 }
+{
+ const next=Function(src+';return nextSenseTier')();
+ const hint=s=>next(s,makeScorer(s)(s.grid,s.pos,true));
+ const board=sample(13002,[0],{2:93405,3:91101,4:91102},1,0,590);
+ const tier=hint(board);
+ assert.equal(tier.threshold,600);assert.equal(tier.needed,10);assert.equal(tier.gain,6);
+ assert.deepEqual(new Set(tier.sources),new Set(['年功序列','区域骑士']));
+ const solo=sample(14002,[0],{2:93405},1,0,600);
+ assert.equal(hint(solo).threshold,1500);
+ solo.teamSense=1500;assert.equal(hint(solo),null);
+ const local=sample(14002,[0],{2:92201},1,0,0);
+ local.pick[93405]=1;assert.equal(hint(local),null);
+ const row=sample(14002,[0],{2:93202,3:92201,4:193202},1,0,0);
+ assert.equal(hint(row).gain,12);assert.deepEqual(hint(row).sources,['掌控节奏']);
+ row.teamSense=24000;assert.equal(hint(row),null);
+ const limit=sample(14002,[0],{2:93404},1,0,3275);
+ assert.equal(hint(limit).threshold,3600);assert.equal(hint(limit).needed,325);assert.equal(hint(limit).gain,1);
+ const capped=sample(14002,[0],{2:93404},9,0,10000);
+ assert.equal(hint(capped),null);
+ console.log('Perception tiers, combined effects, adjacent-only exclusion and caps passed');
+}
 for(const styleId of [1,2]){
  const st=sample(14002,[0,4],{12:92201});
  st.roles[0][0]='永雏塔菲';st.roles[1][0]='星瞳';st.members={'永雏塔菲':{styleId}};

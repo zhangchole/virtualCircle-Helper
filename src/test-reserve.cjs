@@ -3,10 +3,13 @@ const html=fs.readFileSync(__dirname+'/../docs/index.html','utf8');
 const code=[...html.matchAll(/<script([^>]*)>([\s\S]*?)<\/script>/g)].filter(m=>!m[1].includes('text/plain')).map(m=>m[2]).join('\n');
 assert(!html.split('<dialog id="picker"')[1].split('</dialog>')[0].includes('mustChoose'));
 assert(html.split('<section class="right pane">')[1].split('</section>')[0].includes('mustChoose'));
+assert(html.split('id="marketActions"')[1].split('</div>')[0].includes('onclick="openScan()"'));
 const nodes={};
 const noop=()=>{};
 const element=()=>({append:noop,remove:noop,cloneNode:element,setPointerCapture:noop,getBoundingClientRect:()=>({left:0,top:0,width:600,height:600,right:600,bottom:600}),value:'',checked:false,style:{},classList:{contains:()=>false,toggle:noop,add:noop,remove:noop},setAttribute:noop,addEventListener:noop,querySelector:element,querySelectorAll:()=>[],showModal:noop,close:noop});
 const document={body:element(),elementFromPoint:()=>null,createElement:element,addEventListener:noop,getElementById:id=>nodes[id]??=element()};
+nodes.worker=element();
+nodes.worker.textContent=['data','attributes','panel','curves','fit','engine','solver'].map(f=>fs.readFileSync(__dirname+'/'+f+'.js','utf8')).join('\n');
 try{
  for(const [value,expected] of [['0',false],['1',true],[null,true]]){
   const saved={getItem:key=>key==='virtualring.traitGuard'?value:null,setItem:noop};
@@ -57,7 +60,11 @@ try{
   undo();assert.equal(s.n,2);undo();assert.equal(s.n,3);
   atlasLevels[93202]=3;takeAtlas(93202);takeAtlas(93302,0);
   assert.equal(s.pick[93202],3);assert.equal(stockOrder()[0],93302);
-  leftView(false);changePool('shop');assert(marketOpen&&!$('topPT').hidden);pick(93202,2,true);
+  assert($('marketActions').hidden&&!$('atlasHint').hidden);
+  leftView(false);changePool('shop');assert(!$('marketActions').hidden&&$('atlasHint').hidden);
+  openScan();assert($('content').innerHTML.includes('免费卡提醒'));
+  assert($('content').innerHTML.includes('补齐库存'));
+  $('dialog').close();assert(marketOpen&&!$('topPT').hidden);pick(93202,2,true);
   assert($('goods').innerHTML.includes('data-copy="193202"'));
   assert(!$('catalog').innerHTML.includes('data-copy="193202"'));
   clearSide(false);assert.deepEqual(Object.keys(s.pick),['193202']);
@@ -269,6 +276,36 @@ try{
    assert($('toast').textContent.includes('扇宝'));
   }
   resetBoard();assert.deepEqual(s.rolePins,{});
+  // A whole loop is one undo step, even when the best board changes.
+  s.deep='loop';s.objective='stars';s.expand=1;s.open=cells.map(i=>i!==35);
+  s.steps=unlockRoute(s.board,s.open).steps;s.planned=[];s.pos=[14,0,27];draw();
+  const initial=JSON.stringify(s),depth=historyStack.length;
+  run();assert(worker);const activeWorker=worker;
+  const send=(value,at,done=true)=>{
+   const grid=cells.map(()=>0);grid[at]=93202;
+   activeWorker.onmessage({data:{g:grid,pos:s.pos.slice(),open:cells.map(()=>true),done,n:20,elapsed:1,best:value}});
+  };
+  send(100000,2);send(100100,3);
+  assert.equal(s.grid[2],93202);assert($('progress').textContent.includes('1/2'));
+  send(110000,3,false);assert.equal(s.grid[3],93202);
+  send(110000,3);assert($('progress').textContent.includes('0/2'));
+  send(100000,2);assert(worker);send(110100,2);
+  assert(!worker);assert.equal(s.grid[3],93202);assert.equal(s.expand,0);
+  assert($('progress').textContent.includes('连续两轮未提升，自动停止'));
+  assert.equal(historyStack.length,depth+1);
+  undo();assert.equal(JSON.stringify(s),initial);
+  s.objective='fit';run();const fitWorker=worker;
+  const fitGrid=cells.map(()=>0),fitScore=makeScorer(s);
+  const reportFit=(at,done)=>{
+   const g=fitGrid.slice();g[at]=93202;
+   fitWorker.onmessage({data:{g,pos:s.pos.slice(),open:cells.map(()=>true),done,best:fitScore(g,s.pos),n:2,elapsed:1}})
+  };
+  reportFit(5,true);reportFit(2,false);
+  assert($('progress').textContent.includes('本轮已提升'));run();
+  assert(!worker&&$('progress').textContent.includes('手动停止'));
+  const retained=JSON.stringify(s);reportFit(3,true);assert.equal(JSON.stringify(s),retained);
+  undo();assert.equal(s.expand,1);
+  console.log('Loop baseline, plateau reset, best retention, manual stop and one-step undo passed');
   console.log('Pinned A1 role survives starter reorder and rejected intermediate/final updates with and without expansion')
  `)(document,{addEventListener:noop},{getItem:()=>null,setItem:noop},assert,noop,class{postMessage(){}terminate(){}});
  Function('document','window','localStorage','assert','setTimeout',code+`
@@ -560,13 +597,56 @@ try{
  assert.deepEqual(planInventory(one,true,500).pick,s.pick);
  assert.equal(Object.keys(planInventory(one,true,500,false,undefined,[]).pick).length,4);
  assert.equal(Object.keys(planInventory(one,true,500,true).pick).length,3);
- clearPool();assert.equal(s.pick[pick(93202)],1);
+ assert(!$("relayClearHint").hidden);
+ setStars(93202,7);
+ clearSide(false);assert.deepEqual(s.pick,{93202:7,193202:1});
+ assert.deepEqual(s.relayOpening,[93202]);assert.equal(s.shop.offers[193202],true);
+ undo();assert.equal(copies(93202).length,3);
+ changePool('free');clearSide(false);assert.deepEqual(s.pick,{93202:7});
+ assert.deepEqual(s.relayOpening,[93202]);assert.deepEqual(s.shop.offers,{});
+ toggleMember('星瞳');s.open=cells.map(()=>true);s.pos=[0];s.steps=unlockRoute(s.board,s.open).steps;
+ s.grid[2]=93202;s.pins=[2];pick(93302);clearSide(false);
+ assert.equal(s.grid[2],93202);assert.deepEqual(s.pins,[2]);
+ const solve=Function(document.getElementById('worker').textContent+';return solve')();
+ let result;solve({...s,objective:'stars'},d=>{result=d});
+ assert(result.done&&result.g.includes(93202));s.pins=[];s.grid[2]=0;
+ assert.equal(s.pick[pick(93202)],1);
+ discard(93202);assert($("relayClearHint").hidden);assert.deepEqual(s.relayOpening,[]);assert.equal(copies(93202).length,1);
  startNewRound();assert.equal(s.pick[93202],6);assert.equal(s.pick[pick(93202)],1);
  undo();assert.equal(copies(93202).length,1);
  assert.equal(s.pick[pick(93202,4)],4);
  removeRelay(93202);assert(!s.relay[93202]);assert.equal(s.pick[93202],6);
  startNewRound();assert.equal(copies(93202).length,0);
  console.log('Opening relay cards, shop duplicates, preview, fill, clear and next round passed');
+ {
+ // Both display modes share the same inventory, even across shop changes.
+ changeBoard(14002);toggleMember('星瞳');changePool('shop');s.shop.pt=720;
+ pick(93202,2);pick(93202,5);pick(93202,7,true);
+ const seat=cells.find(i=>s.open[i]&&!s.pos.flatMap(sq).includes(i));
+ s.grid[seat]=93202;s.pins=[seat];s.must=[93202];render();
+ const original=JSON.stringify(s),depth=historyStack.length;
+ setClassicLibrary(true);assert.equal(JSON.stringify(s),original);
+ assert.equal(historyStack.length,depth);assert.equal(localStorage.getItem(classicKey),'1');
+ assert($('catalog').innerHTML.includes('classicRow')&&$('catalog').innerHTML.includes('等级 5'));
+ assert($('goods').innerHTML.includes('等级 7')&&$('goods').innerHTML.includes('360 PT'));
+ $('picker').open=true;browseCards(false);
+ assert($('pickerList').innerHTML.includes('已固定'));
+ assert($('pickerList').innerHTML.includes('data-copy="193202"'));
+ assert(!$('pickerList').innerHTML.includes('data-copy="293202"'));
+ pickerLevels[93202]=4;addToStock(93202);assert.equal(s.pick[393202],4);
+ setStars(393202,8);assert.equal(s.pick[393202],8);assert.equal(s.pick[193202],5);
+ discard(93202);assert.equal(s.pick[93202],2);discard(393202);
+ setCharge(true);assert($('pickerList').innerHTML.includes('data-copy="293202"'));
+ assert(!$('pickerList').innerHTML.includes('data-copy="193202"'));
+ addToStock(93202);assert(s.shop.offers[393202]);discard(393202);
+ $('picker').open=false;chooseTraits();assert($('catalog').innerHTML.includes('必 · 等级'));
+ chooseTraits();setClassicLibrary(false);assert($('catalog').innerHTML.includes('squareCard'));
+ assert.equal(s.grid[seat],93202);assert.deepEqual(s.pins,[seat]);assert.deepEqual(s.must,[93202]);
+ assert.equal(s.shop.pt,720);assert.equal(s.pick[293202],7);
+ setClassicLibrary(true);startNewRound();assert(classicLibrary);
+ setClassicLibrary(false);assert.equal(localStorage.getItem(classicKey),'0');
+ }
+ console.log('Classic library: view switching, levels, pinned copies, shop, traits and new round passed');
  console.log('Built HTML: reserve copies, levels, trait selection, swap and return passed')
  `)(document,{addEventListener:noop},{getItem:k=>nodes['saved:'+k]??null,setItem:(k,v)=>{nodes['saved:'+k]=v},removeItem:k=>{delete nodes['saved:'+k]}},assert,noop)
 }catch(e){console.error(e.stack.slice(0,700));process.exitCode=1}
