@@ -450,6 +450,34 @@ try{
  changePool('stock');assert.equal(poolMode(),'shop');
  const oldPT=s.shop.pt;s.shop.pt=330;setSelling(true);
  assert($('purchases').innerHTML.includes('建议出售'));assert.equal($('remainingPT').textContent,'剩余 0 PT');
+ {
+  const previous=JSON.stringify(s),depth=historyStack.length;
+  reviewTrade();
+  assert($('content').innerHTML.includes('出售 1 张'));
+  $('applyTrade').onclick();
+  assert.equal(s.shop.pt,0);
+  assert.equal(s.grid[special],paid);
+  assert.deepEqual(s.pins,[special]);
+  assert.equal(s.pick[paid],1);
+  assert.equal(s.pick[93202],undefined);
+  assert.equal(s.shop.offers[paid],undefined);
+  assert(s.shop.offers[93302]);
+  assert.equal(layoutCost(s,s.grid),0);
+  assert($('reviewTrade').disabled);
+  assert.equal(historyStack.length,depth+1);
+  undo();assert.deepEqual(s,JSON.parse(previous));
+  reviewTrade();$('clearRemainingOffers').checked=true;
+  $('applyTrade').onclick();
+  assert.deepEqual(s.shop.offers,{});
+  assert.deepEqual(stockOrder(),[paid]);
+  undo();assert.deepEqual(s,JSON.parse(previous));
+  $('clearRemainingOffers').checked=false;
+  reviewTrade();s.shop.pt=329;$('applyTrade').onclick();
+  assert(s.shop.offers[paid]);assert.equal(s.pick[93202],1);
+  draw();assert($('reviewTrade').disabled);
+  s.shop.pt=330;draw();
+  console.log('Trade settlement, remaining offers, stale plan, budget and undo passed')
+ }
  s.pins=[];changePool('stock');assert.equal(s.grid[special],0);assert(s.pick[paid]);assert(!s.shop.sell);
  setSelling(true);assert(!s.shop.sell);
  changePool('shop');s.shop.pt=oldPT;s.grid[special]=paid;

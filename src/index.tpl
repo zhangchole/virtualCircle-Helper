@@ -3,9 +3,19 @@
 本许可适用于项目原创代码，不包含游戏图标等第三方素材。
 /*LICENSE*/
 -->
-<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>虚环 · 芯盒排布助手</title><style>/*CSS*/</style></head>
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>虚环 · 芯盒排布助手</title><script>
+const themeKey = 'virtualring.theme';
+try {
+ const savedTheme = localStorage.getItem(themeKey);
+ if (savedTheme === 'dark' || savedTheme === 'light') document.documentElement.dataset.theme = savedTheme;
+} catch {}
+</script><style>/*CSS*/</style></head>
 <body>
-<header><div class="wrap top"><h1 class="brand"><svg width="37" height="37" viewBox="0 0 40 40"><path fill="#6538eb" d="M1 11 20 0l19 11-19 11zM1 16l16 9v14L1 30zM39 16l-16 9v14l16-9z"/><path fill="white" d="m12 11 8-5 8 5-8 5z"/></svg><div>虚环 <span>/</span> 芯盒排布助手</div><small id="buildInfo"></small></h1><a class="headerLink" href="https://www.bilibili.com/video/BV1Tu1fz3Ee2" target="_blank" rel="noopener noreferrer">B 站演示</a><a class="headerLink" href="https://github.com/zhangchole/virtualCircle-Helper/issues" target="_blank" rel="noopener noreferrer">反馈问题</a><button id="guide" aria-haspopup="dialog" onclick="showGuide()">公告与指南</button><button id="advanced" aria-haspopup="dialog" onclick="advancedOptions()">高级选项</button><button id="configButton" onclick="configMenu()" aria-haspopup="dialog">导入 / 导出</button><div class="topShop"><label for="budgetToggle">规划模式：</label><select required id="budgetToggle" aria-label="规划模式" onchange="changePool(this.value)"><option value="" disabled>请选择</option><option value="stock">仅库存卡</option><option value="free">全部免费</option><option value="shop">商店规划</option></select><button id="topPT" hidden title="预计花费 / 总预算 · 点击查看商店" onclick="leftView(true)"></button></div><button id="newRound" aria-haspopup="dialog" onclick="confirmNewRound()">新一局</button></div></header>
+<header><div class="wrap top"><h1 class="brand"><svg width="37" height="37" viewBox="0 0 40 40"><path fill="#6538eb" d="M1 11 20 0l19 11-19 11zM1 16l16 9v14L1 30zM39 16l-16 9v14l16-9z"/><path fill="white" d="m12 11 8-5 8 5-8 5z"/></svg><div>虚环 <span>/</span> 芯盒排布助手</div><small id="buildInfo"></small></h1><a class="headerLink" href="https://www.bilibili.com/video/BV1Tu1fz3Ee2" target="_blank" rel="noopener noreferrer">B 站演示</a><a class="headerLink" href="https://github.com/zhangchole/virtualCircle-Helper/issues" target="_blank" rel="noopener noreferrer">反馈问题</a><button id="guide" aria-haspopup="dialog" onclick="showGuide()">公告与指南</button><button id="advanced" aria-haspopup="dialog" onclick="advancedOptions()">高级选项</button><button id="configButton" onclick="configMenu()" aria-haspopup="dialog">导入 / 导出</button><div class="topShop"><label for="budgetToggle">规划模式：</label><select required id="budgetToggle" aria-label="规划模式" onchange="changePool(this.value)"><option value="" disabled>请选择</option><option value="stock">仅库存卡</option><option value="free">全部免费</option><option value="shop">商店规划</option></select><button id="topPT" hidden title="预计花费 / 总预算 · 点击查看商店" onclick="leftView(true)"></button></div><button id="newRound" aria-haspopup="dialog" onclick="confirmNewRound()">新一局</button><button id="themeToggle" type="button" aria-label="深色模式" aria-pressed="false" title="切换深浅模式">
+<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true">
+<path class="moon" d="M21 14A9 9 0 0 1 10 3a9 9 0 1 0 11 11Z"/>
+<g class="sun"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"/></g>
+</svg></button></div></header>
 <main class="wrap">
 <div class="layout">
 <section class="left pane">
@@ -18,12 +28,13 @@
 <div class="budgetLine"><label>总预算 <span class="ptField"><input id="balancePT" type="number" min="0" onchange="changeBudget(this)"> PT</span></label><b id="remainingPT" aria-live="polite"></b></div>
 <div class="spendMeter" aria-hidden="true"><span id="spentBar"></span></div>
 <details id="purchaseDetails"><summary><span id="spentPT"></span><span id="purchaseCount"></span></summary><div id="purchases"></div></details>
+<button id="reviewTrade" class="primary" onclick="reviewTrade()" disabled>确认交易</button>
 </div>
 
 <div id="atlasFilters"><input type="search" id="atlasSearch" placeholder="搜索卡名" aria-label="图鉴搜索卡名" oninput="drawAtlas()"><div id="atlasTypes"></div><div id="atlasRanks"></div></div>
 </div>
 <div class="shelfTitle"><b id="marketName"></b><small id="marketCount"></small></div>
-<div id="goods" class="catalog"></div><div class="note" id="marketHint">拖入棋盘试购 · 拖回商店取消购买</div></div>
+<div id="goods" class="catalog"></div><div class="note" id="marketHint">拖入棋盘试购 · 确认交易后转为库存卡</div></div>
 <div class="body" id="teamEditorPane">
 <div class="teamEditor"><div class="presetRow"><label>芯盒预设</label><div id="presets"></div></div>
 <div class="line"><label>队伍成员</label><small id="teamCount"></small></div>
@@ -68,7 +79,7 @@
 </div>
 <p id="relayClearHint" hidden>清空会保留开局中继卡。单张移除请点卡面 ×。</p>
 <div id="requiredNames"></div>
-<div class="shelfTitle"><b>心得卡库存</b><span id="selected"></span></div><div id="reserveLabel"></div>
+<div class="shelfTitle"><b>心得卡库存</b><span id="selected"></span><button id="sortStock" onclick="sortStock()" title="按游戏首次排序规则，依次按品质、等级、卡牌编号从高到低排列备选卡">库存排序</button></div><div id="reserveLabel"></div>
 </div><div class="catalog" id="catalog"></div><div class="note" id="cardHelp"></div></div></section>
 </div>
 <footer>虚环 · 芯盒排布助手（非官方）　<span>本地计算，配置保存在当前浏览器</span>　<a href="https://github.com/zhangchole/virtualCircle-Helper" target="_blank" rel="noopener noreferrer">源码与许可</a></footer>

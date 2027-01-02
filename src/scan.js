@@ -613,6 +613,19 @@ function setSelling(on){
  if(!s.shop?.budgeted)return;
  before();s.shop.sell=on;library();draw()
 }
+// Preview and settlement share the same physical copies, including zero-price offers.
+function tradePlan(){
+ const bought=s.grid.filter(uid=>sideOffers(uid));
+ const spent=layoutCost(s,s.grid);
+ const needed=Math.max(0,Math.ceil((spent-s.shop.pt)/30));
+ const sold=salePool(s,s.grid).sort((a,b)=>s.pick[a]-s.pick[b]||a-b).slice(0,needed);
+ const income=sold.length*30;
+ return {bought,sold,spent,income,balance:s.shop.pt+income-spent}
+}
+function tradeCardName(uid){
+ const relay=s.relayOpening?.includes(uid)?' · 中继卡':'';
+ return esc(copyLabel(uid))+' Lv.'+s.pick[uid]+relay
+}
 function shopBill(){
  const enabled=!!s.shop?.budgeted;
  $('budgetToggle').value=poolMode();
@@ -621,20 +634,67 @@ function shopBill(){
  $('shopBill').hidden=!enabled;
  if(!enabled)return;
  if(document.activeElement!==$('balancePT'))$('balancePT').value=s.shop.pt;
- const spent=layoutCost(s,s.grid);
- const sold=salePool(s,s.grid).sort((a,b)=>s.pick[a]-s.pick[b]||a-b).slice(0,Math.max(0,Math.ceil((spent-s.shop.pt)/30)));
- const income=sold.length*30,balance=s.shop.pt+income-spent;
+ const {bought,sold,spent,income,balance}=tradePlan();
+ $('reviewTrade').disabled=!bought.length||balance<0;
+ $('reviewTrade').title=balance<0?'预算不足，请调整排布或预算':'核对本次交易并更新助手库存';
  $('topPT').textContent=spent+' / '+(s.shop.pt+income)+' PT';
  $('topPT').classList.toggle('overBudget',balance<0);
- const items=s.grid.filter(uid=>cardCost(s,uid)>0).map(uid=>cards[baseId(uid)].name+'（'+priceLabel(uid,s.shop)+'）');
+ const items=bought.map(uid=>cards[baseId(uid)].name+'（'+priceLabel(uid,s.shop)+'）');
  $('remainingPT').textContent=balance>=0?'剩余 '+balance+' PT':'超出 '+(-balance)+' PT';
  $('shopBill').classList.toggle('overBudget',balance<0);
  $('spentBar').style.width=(balance<0?100:(s.shop.pt+income)?100*spent/(s.shop.pt+income):0)+'%';
  $('spentPT').textContent='预估花费 '+spent+' PT'+(income?' · 出售 +'+income+' PT':'');
  $('purchaseCount').textContent=income?'买 '+items.length+' · 卖 '+sold.length+' 张':'购买清单 · '+items.length+' 张';
  $('purchases').innerHTML=items.length?'购买：'+items.map(esc).join('、'):'当前排布无需购买';
- if(income)$('purchases').innerHTML+='<br>建议出售：'+sold.map(uid=>esc(cards[baseId(uid)].name)+' Lv.'+s.pick[uid]).join('、')+'（每张 30 PT）';
+ if(income)$('purchases').innerHTML+='<br>建议出售：'+sold.map(tradeCardName).join('、')+'（每张 30 PT）';
 
+}
+function reviewTrade(){
+ if(!s.shop?.budgeted)return;
+ stop();
+ const plan=tradePlan();
+ if(!plan.bought.length)return toast('请先将要购买的商品卡放入棋盘。');
+ if(plan.balance<0)return toast('预算不足，还差 '+(-plan.balance)+' PT。');
+ const remaining=Object.keys(s.shop.offers).length-plan.bought.length;
+ const rows=plan.bought.map(uid=>'<li>'+tradeCardName(uid)+' · '+xy(s.grid.indexOf(uid))+'<b>'+priceLabel(uid,s.shop)+'</b></li>').join('');
+ const sales=plan.sold.map(uid=>'<li>'+tradeCardName(uid)+'<b>+30 PT</b></li>').join('');
+ modal(`<section class="tradeReview">
+ <h3>确认交易</h3>
+ <p>仅更新助手中的库存和预算。买入的卡保留棋盘位置、等级和固定状态。</p>
+ <h4>购买 ${plan.bought.length} 张 · ${plan.spent} PT</h4>
+ <ul>${rows}</ul>
+ ${sales?'<h4>出售 '+plan.sold.length+' 张 · 回收 '+plan.income+' PT</h4><ul>'+sales+'</ul>':''}
+ <div class="tradeBalance">交易前 ${s.shop.pt} PT <strong>剩余 ${plan.balance} PT</strong></div>
+ ${remaining?'<label class="check"><input id="clearRemainingOffers" type="checkbox">清空本轮未购买的 '+remaining+' 张商品卡</label>':''}
+ <div class="snapActions"><button autofocus onclick="$('dialog').close()">取消</button><button class="primary" id="applyTrade">确认并更新库存</button></div>
+ </section>`);
+ const snapshot=JSON.stringify(s);
+ $('applyTrade').onclick=()=>{
+  if(snapshot!==JSON.stringify(s)||worker){
+   $('dialog').close();
+   return toast('排布或预算已变化，请重新核对交易清单。')
+  }
+  const clear=remaining>0&&$('clearRemainingOffers').checked;
+  settleTrade(plan,clear)
+ }
+}
+function settleTrade(plan,clear){
+ const removed=new Set(plan.sold);
+ const offers={...s.shop.offers};
+ for(const uid of plan.bought)delete offers[uid];
+ if(clear)for(const uid of Object.keys(offers))removed.add(+uid);
+ const order=stockOrder().filter(uid=>!removed.has(uid));
+ before();
+ for(const uid of removed)delete s.pick[uid];
+ s.stockOrder=order;
+ s.shop.offers=clear?{}:offers;
+ s.shop.pt=plan.balance;
+ s.relayOpening=s.relayOpening?.filter(uid=>!removed.has(uid));
+ s.must=(s.must||[]).filter(id=>copies(id).length);
+ marking=false;
+ $('dialog').close();
+ render();
+ toast('已购买 '+plan.bought.length+' 张，出售 '+plan.sold.length+' 张，剩余 '+plan.balance+' PT。可撤销。')
 }
 function changeBudget(el){
  const pt=el.value===''?null:+el.value;

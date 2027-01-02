@@ -445,7 +445,7 @@ function advancedOptions(){
   <label class="budgetSwitch"><input type="checkbox" ${resetPrefs.required?'checked':''} onchange="setResetPref('required',this.checked)">保留必开格子</label>
   <p>重置后保留选中的目标格。下次自动排布时仍须开到这些格子，所需格数计入开格额度。</p>
   <h4>商店规划</h4><label class="budgetSwitch"><input type="checkbox" ${s.shop?.sell?'checked':''} ${s.shop?.budgeted?'':'disabled'} onchange="setSelling(this.checked)">允许出售未上场的库存卡</label>
-  <p>请先选择「商店规划」，切换到其他模式自动关闭。每张回收 30 PT，不限等级。预算不足时优先建议出售低等级卡，仅生成清单，不删除库存。</p>
+  <p>请先选择「商店规划」，切换到其他模式自动关闭。每张回收 30 PT，不限等级。预算不足时优先建议出售低等级卡。确认交易后，清单中的出售卡会从库存移除。</p>
   <h4>拖动操作</h4>`+'<label class="budgetSwitch"><input type="checkbox" '+(dragUnlock?'checked':'')+' onchange="setDragUnlock(this.checked)">拖动心得卡开格</label>'+
   '<p><b>有剩余格数</b>　把备选栏或棋盘上的卡拖到粉框格，消耗 1 格并放卡，原格保持解锁。</p>'+
   '<p><b>剩余为 0</b>　只能移动棋盘上的卡。先收回原格，再开相邻的新格，不增加已开格数。初始格、固定格和收回后导致其他格断开的格子不能收回。</p>'+
@@ -736,7 +736,7 @@ function dragPreview(d){
 let gesture=null,ignoreClick=false;
 function cancelGesture(){
  if(!gesture)return;
- if(gesture.atlas)clearStockGap();
+ if(gesture.atlas||gesture.reorder)clearStockGap();
  $('unitReturn').classList.remove('retiring');
  for(const tile of gesture.exchangeTiles||[])tile.classList.remove('exchangeTarget');
  gesture.dropNode?.classList.remove('reserveDrop');
@@ -841,12 +841,16 @@ function dragMove(e){
   }
   d.swapUid=copy?Number(copy.dataset.copy):0
  }
- if(d.atlas){
-  clearStockGap();d.insert=undefined;
-  if(under?.closest('#stockPane')){
+ if(d.atlas||(d.uid&&d.from<0&&!sideOffers(d.uid))){
+  clearStockGap();d.insert=undefined;d.reorder=null;
+  const target=under?.closest(d.atlas?'#stockPane':'#catalog');
+  if(target){
    const gap=stockGap(e.clientX,e.clientY,'catalog');
-   const order=stockOrder();
-   d.insert=gap?order.indexOf(+gap.node.dataset.copy)+Number(gap.side==='after'):null;
+   if(d.atlas){
+    d.insert=gap?stockOrder().indexOf(+gap.node.dataset.copy)+Number(gap.side==='after'):null;
+   }else if(gap){
+    d.reorder=gap;
+   }
    if(gap){gapMarker=gap.node;gapMarker.setAttribute('data-gap',gap.side)}
   }
  }
@@ -889,6 +893,7 @@ function finishGesture(e){
  dragMove(e);cancelGesture();
  ignoreClick=true;setTimeout(()=>ignoreClick=false,0);
  if(d.atlas&&d.insert!==undefined)return takeAtlas(d.atlas,d.insert);
+ if(d.reorder)return moveStock(d.uid,d.reorder.index);
  if(d.unitChange){
   if(!d.plan&&d.to>=0){
    if(s.pos.some((p,k)=>p===d.to&&pinnedRole(s,k)!=null))return toast('该角色已固定，请先解除固定位置');
@@ -1075,6 +1080,36 @@ function stockOrder(){
  const kept=Array.isArray(s.stockOrder)?s.stockOrder.filter(uid=>all.delete(uid)):[];
  return [...kept,...all]
 }
+// Only reorder visible copies. Equipped cards and shop offers retain their slots.
+function inventoryCopies(order=stockOrder()){
+ return order.filter(uid=>!sideOffers(uid)&&!(s.shop?.only&&s.shop.offers[uid]))
+}
+function reserveCopies(){
+ return inventoryCopies().filter(uid=>!s.grid.includes(uid))
+}
+function applyReserveOrder(next){
+ const current=reserveCopies();
+ if(marking||current.length!==next.length||current.every((uid,i)=>uid===next[i]))return;
+ const visible=new Set(current);
+ let index=0;
+ before();
+ s.stockOrder=stockOrder().map(uid=>visible.has(uid)?next[index++]:uid);
+ library();
+ $('undo').disabled=false;
+ persist()
+}
+function moveStock(uid,gap){
+ const next=reserveCopies(),from=next.indexOf(uid);
+ if(from<0||gap===from||gap===from+1)return;
+ next.splice(from,1);
+ next.splice(gap>from?gap-1:gap,0,uid);
+ applyReserveOrder(next)
+}
+function sortStock(){
+ const next=reserveCopies();
+ next.sort((a,b)=>cards[baseId(b)].rank-cards[baseId(a)].rank||s.pick[b]-s.pick[a]||baseId(b)-baseId(a));
+ applyReserveOrder(next)
+}
 let marketOpen=false,unitsOpen=false,atlasType=0,atlasRank=0;
 const atlasLevels={};
 function leftView(open){
@@ -1206,13 +1241,14 @@ function library(){
  $('relayClearHint').hidden=!s.relayOpening?.length;
  if(marking&&!Object.keys(s.pick).some(uid=>cards[baseId(uid)].battle))marking=false;
  drawMarket();
- const order=s.stockOrder=stockOrder();
- const active=order.filter(uid=>!sideOffers(uid)&&!(s.shop?.only&&s.shop.offers[uid]));
+ s.stockOrder=stockOrder();
+ const active=inventoryCopies(s.stockOrder);
  $('addStockLabel').textContent=s.shop?.budgeted?'添加库存卡':'添加心得卡';
  $('selected').textContent=new Set(active.map(baseId)).size+' 种 · '+active.length+' 张';
  const remaining=active.filter(uid=>!s.grid.includes(uid)).length;
+ $('sortStock').disabled=marking||remaining<2;
  $('reserveLabel').innerHTML=marking?'<b>全部可选卡</b>':'<b>备选 '+remaining+'</b><span>已上场 '+(active.length-remaining)+'</span>';
- $('cardHelp').textContent=marking?'点卡切换必激活 · 同名任选一张生效':'拖入棋盘上场或换卡 · 拖回库存撤下';
+ $('cardHelp').textContent=marking?'点卡切换必激活 · 同名任选一张生效':'库存内拖动排序 · 拖入棋盘上场或换卡 · 拖回撤下';
  const catalog=$('catalog'),scroll=catalog.scrollTop;
  const html=active.filter(uid=>marking||!s.grid.includes(uid)).map(uid=>cardSquare(baseId(uid),uid)).join('');
  catalog.innerHTML=(html||'<p class="stockEmpty">'+(active.length?'全部心得卡已上场':'点击上方「'+$('addStockLabel').textContent+'」或识别截图')+'</p>');
@@ -1617,7 +1653,7 @@ function showGuide(){
  <p>目前不优先推荐 15 秒和强制穷举。15 秒有时比快排多等一会儿，星数却没变。强制穷举适合验证小规模排布，组合多时可能耗时很久。想提前结束可点「停止搜索」，保留已找到的最佳方案。</p>
  <p>重置默认清除手动开格、固定位置和必开格子，可在「高级选项」中分别选择保留。遇到满意的排布，记得先在「历史方案」里保存。</p>
  <h4>心得卡等级</h4><p>点击卡片下方的 − / + 或直接输入 1–9。添加卡片前可以先选等级，同名卡可以分别调整。</p>
- <h4>两侧栏可以独立切换</h4><p>左侧「心得图鉴」点卡入库，也能直接拖入棋盘或库存。顶部可选「仅库存卡」「全部免费」或「商店规划」。高级选项可允许每张未上场库存卡换取 30 PT，清单仅供参考。选择「商店规划」后，商品卡集中在左侧「心得商店」，只有上场商品卡计费。把商品拖回商店可取消选购。</p>
+ <h4>两侧栏可以独立切换</h4><p>左侧「心得图鉴」点卡入库，也能直接拖入棋盘或库存。顶部可选「仅库存卡」「全部免费」或「商店规划」。高级选项可允许每张未上场库存卡换取 30 PT，清单仅供参考。选择「商店规划」后，商品卡集中在左侧「心得商店」，只有上场商品卡计费。把商品拖回商店可取消选购。点「确认交易」核对买卖清单，确认后已购卡转为库存，出售卡移除，预算更新为剩余 PT。换轮时可勾选清空未购买商品。可用「撤销」恢复整笔交易。</p>
  <p>右侧「更换机体」显示已选队员。将替补拖到已解锁的 2×2 空位上场，或拖到角色上换人。棋盘上的角色可拖回机体栏下场。</p>
  <h4>中继空间 · 测试中</h4><p>在「高级选项」勾选下一局要带入的卡。开启后对所有芯盒生效，关闭时保留预设。追加截图时，如果画面里包含开局中继卡，保留对应勾选。只截到新增同名卡时，取消勾选。重扫整份库存时选「补齐库存」。识别可能出现重复或漏算，请核对张数和等级。</p>
  <h4>截图导入 · 默认追加</h4><p>分批截图时选「追加库存」，每张都会加入。截图有重叠时可删除重复行，或选「补齐库存」。例如已有 2 张，截图有 3 张，追加后共 5 张，补齐后共 3 张。库存卡和商品卡分开计数。</p>
@@ -1994,3 +2030,23 @@ try{
  if(savedTrace){validateFrame(savedTrace.input);if(savedTrace.result)validateFrame(savedTrace.result);trace=savedTrace}
 }catch{}
 if(typeof location!=='undefined'&&location.protocol==='file:'&&typeof fetch==='function'&&typeof AbortController==='function')checkUpdates();
+
+
+function setupTheme() {
+ const button = document.getElementById('themeToggle');
+ const root = document.documentElement;
+ const system = matchMedia('(prefers-color-scheme: dark)');
+ function sync() {
+  const dark = root.dataset.theme ? root.dataset.theme === 'dark' : system.matches;
+  button.setAttribute('aria-pressed', String(dark));
+  button.title = dark ? '切换到浅色模式' : '切换到深色模式';
+ }
+ button.onclick = () => {
+  root.dataset.theme = button.getAttribute('aria-pressed') === 'true' ? 'light' : 'dark';
+  try { localStorage.setItem(themeKey, root.dataset.theme); } catch {}
+  sync();
+ };
+ system.addEventListener('change', sync);
+ sync();
+}
+if (typeof matchMedia === 'function') setupTheme();
